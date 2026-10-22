@@ -196,17 +196,35 @@ fn clean_trailing_commas(s: &str) -> String {
 }
 
 pub fn parse_lesson_response(raw: &str, fallback_topic: &str) -> Result<Lesson, String> {
-    let sanitized = extract_and_sanitize_json(raw)?;
+    // Tier 1 & 2: Strict & Sanitized JSON Parsing
+    if let Ok(sanitized) = extract_and_sanitize_json(raw) {
+        let parsed_val = serde_json::from_str::<serde_json::Value>(&sanitized)
+            .or_else(|_| {
+                let trailing_fixed = clean_trailing_commas(&sanitized);
+                serde_json::from_str::<serde_json::Value>(&trailing_fixed)
+            });
+        if let Ok(val) = parsed_val {
+            if let Ok(lesson) = build_lesson_from_value(&val, fallback_topic) {
+                return Ok(lesson);
+            }
+        }
+    }
 
-    let val: serde_json::Value = serde_json::from_str(&sanitized)
-        .or_else(|orig_err| {
-            let trailing_fixed = clean_trailing_commas(&sanitized);
-            serde_json::from_str(&trailing_fixed).map_err(|_| {
-                let snippet: String = raw.chars().take(160).collect();
-                format!("JSON syntax error ({orig_err}). Response snippet: \"{snippet}\"")
-            })
-        })?;
+    // Tier 3: Deterministic Content-Aware Field Extractor (Rescues unescaped quotes & syntax errors)
+    if let Some(lesson) = extract_lesson_fallback(raw, fallback_topic) {
+        return Ok(lesson);
+    }
 
+    // Tier 4: Direct Raw Markdown Fallback
+    if let Some(lesson) = extract_raw_markdown_fallback(raw, fallback_topic) {
+        return Ok(lesson);
+    }
+
+    let snippet: String = raw.chars().take(200).collect();
+    Err(format!("Could not extract lesson content from AI response. Snippet: \"{snippet}\""))
+}
+
+fn build_lesson_from_value(val: &serde_json::Value, fallback_topic: &str) -> Result<Lesson, String> {
     let title = val["title"]
         .as_str()
         .or_else(|| val["name"].as_str())
@@ -231,7 +249,7 @@ pub fn parse_lesson_response(raw: &str, fallback_topic: &str) -> Result<Lesson, 
         .to_string();
 
     if body.trim().is_empty() {
-        return Err("AI returned a lesson with empty body/content".to_string());
+        return Err("empty body".to_string());
     }
 
     let mut quiz_vec = Vec::new();
@@ -264,10 +282,8 @@ pub fn parse_lesson_response(raw: &str, fallback_topic: &str) -> Result<Lesson, 
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
 
-    let new_id = format!("gen_{timestamp}");
-
     Ok(Lesson {
-        id: new_id,
+        id: format!("gen_{timestamp}"),
         title,
         summary,
         body,
@@ -278,6 +294,270 @@ pub fn parse_lesson_response(raw: &str, fallback_topic: &str) -> Result<Lesson, 
     })
 }
 
+fn unescape_json_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
+                Some('t') => out.push('\t'),
+                Some('"') => out.push('"'),
+                Some('\\') => out.push('\\'),
+                Some('/') => out.push('/'),
+                Some(other) => {
+                    out.push('\\');
+                    out.push(other);
+                }
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn extract_quoted_key(s: &str, key: &str) -> Option<String> {
+    let pattern = format!("\"{key}\"");
+    let key_pos = s.find(&pattern)?;
+    let after_key = &s[key_pos + pattern.len()..];
+    let colon_pos = after_key.find(':')?;
+    let after_colon = after_key[colon_pos + 1..].trim_start();
+    if !after_colon.starts_with('"') {
+        return None;
+    }
+    let content = &after_colon[1..];
+    let mut end_pos = 0;
+    let mut escape = false;
+    let chars: Vec<char> = content.chars().collect();
+    while end_pos < chars.len() {
+        if escape {
+            escape = false;
+        } else if chars[end_pos] == '\\' {
+            escape = true;
+        } else if chars[end_pos] == '"' {
+            break;
+        }
+        end_pos += 1;
+    }
+    let raw_val: String = chars[..end_pos].iter().collect();
+    Some(unescape_json_string(&raw_val))
+}
+
+fn extract_body_fallback(s: &str) -> Option<String> {
+    for key in &["\"body\"", "\"content\"", "\"markdown\""] {
+        if let Some(pos) = s.find(key) {
+            let after_key = &s[pos + key.len()..];
+            if let Some(colon_pos) = after_key.find(':') {
+                let after_colon = after_key[colon_pos + 1..].trim_start();
+                if let Some(start_quote) = after_colon.strip_prefix('"') {
+                    let end_markers = [
+                        "\",\n  \"quiz\"",
+                        "\",\r\n  \"quiz\"",
+                        "\", \"quiz\"",
+                        "\",\"quiz\"",
+                        "\",\n  \"related\"",
+                        "\", \"related\"",
+                        "\",\"related\"",
+                        "\"\n}",
+                        "\"\r\n}",
+                        "\"}",
+                    ];
+                    let mut best_end = None;
+                    for marker in &end_markers {
+                        if let Some(m_pos) = start_quote.find(marker) {
+                            if best_end.is_none() || m_pos < best_end.unwrap() {
+                                best_end = Some(m_pos);
+                            }
+                        }
+                    }
+                    if let Some(end_idx) = best_end {
+                        let raw_body = &start_quote[..end_idx];
+                        return Some(unescape_json_string(raw_body));
+                    } else if let Some(quiz_pos) = start_quote.find("\"quiz\"") {
+                        let before_quiz = &start_quote[..quiz_pos];
+                        if let Some(last_q) = before_quiz.rfind('"') {
+                            return Some(unescape_json_string(&before_quiz[..last_q]));
+                        }
+                    }
+                    return Some(unescape_json_string(start_quote));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn extract_quiz_fallback(s: &str) -> Vec<Question> {
+    let mut questions = Vec::new();
+    let mut search_from = 0;
+    while let Some(q_pos) = s[search_from..].find("\"q\"") {
+        let actual_pos = search_from + q_pos;
+        let snippet = &s[actual_pos..];
+
+        let q_text = extract_quoted_key(snippet, "q").unwrap_or_default();
+        if q_text.is_empty() {
+            search_from = actual_pos + 3;
+            continue;
+        }
+
+        let mut opts = Vec::new();
+        if let Some(opt_start) = snippet.find("\"options\"") {
+            let after_opt = &snippet[opt_start + 9..];
+            if let Some(bracket_start) = after_opt.find('[') {
+                if let Some(bracket_end) = after_opt.find(']') {
+                    let opt_slice = &after_opt[bracket_start + 1..bracket_end];
+                    for part in opt_slice.split(',') {
+                        let clean = part.trim().trim_matches('"').trim();
+                        if !clean.is_empty() {
+                            opts.push(unescape_json_string(clean));
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut ans = 0;
+        if let Some(ans_pos) = snippet.find("\"answer\"") {
+            let after_ans = &snippet[ans_pos + 8..];
+            if let Some(colon) = after_ans.find(':') {
+                let num_str = after_ans[colon + 1..].trim_start();
+                if let Some(first_digit) = num_str.chars().next().and_then(|c| c.to_digit(10)) {
+                    ans = first_digit as usize;
+                }
+            }
+        }
+
+        let explain = extract_quoted_key(snippet, "explain").unwrap_or_default();
+
+        if !q_text.is_empty() && !opts.is_empty() {
+            questions.push(Question {
+                q: q_text,
+                options: opts,
+                answer: ans.min(3),
+                explain,
+            });
+        }
+        search_from = actual_pos + 10;
+        if questions.len() >= 4 {
+            break;
+        }
+    }
+    questions
+}
+
+fn extract_related_fallback(s: &str) -> Option<Vec<serde_json::Value>> {
+    let rel_pos = s.find("\"related\"")?;
+    let after_rel = &s[rel_pos + 9..];
+    let b_start = after_rel.find('[')?;
+    let b_end = after_rel.find(']')?;
+    let slice = &after_rel[b_start + 1..b_end];
+    let mut list = Vec::new();
+    for chunk in slice.split('}') {
+        if let Some(topic) = extract_quoted_key(chunk, "topic") {
+            let pct = if let Some(pct_pos) = chunk.find("\"pct\"") {
+                let after_pct = &chunk[pct_pos + 5..];
+                if let Some(c_pos) = after_pct.find(':') {
+                    after_pct[c_pos + 1..]
+                        .chars()
+                        .take_while(|c| c.is_digit(10))
+                        .collect::<String>()
+                        .parse::<i64>()
+                        .unwrap_or(80)
+                } else {
+                    80
+                }
+            } else {
+                80
+            };
+            list.push(serde_json::json!({
+                "topic": topic,
+                "pct": pct
+            }));
+        }
+    }
+    if list.is_empty() { None } else { Some(list) }
+}
+
+fn extract_lesson_fallback(raw: &str, fallback_topic: &str) -> Option<Lesson> {
+    let title = extract_quoted_key(raw, "title")
+        .or_else(|| extract_quoted_key(raw, "name"))
+        .unwrap_or_else(|| fallback_topic.to_string());
+
+    let summary = extract_quoted_key(raw, "summary")
+        .or_else(|| extract_quoted_key(raw, "desc"))
+        .unwrap_or_default();
+
+    let body = extract_body_fallback(raw)?;
+    if body.trim().len() < 50 {
+        return None;
+    }
+
+    let quiz = extract_quiz_fallback(raw);
+    let related = extract_related_fallback(raw);
+
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+
+    Some(Lesson {
+        id: format!("gen_{timestamp}"),
+        title,
+        summary,
+        body,
+        from_topic: Some(fallback_topic.to_string()),
+        quiz,
+        related,
+        created_at: Some(timestamp),
+    })
+}
+
+fn extract_raw_markdown_fallback(raw: &str, fallback_topic: &str) -> Option<Lesson> {
+    let trimmed = raw.trim();
+    if !trimmed.starts_with('#') && !trimmed.contains("\n# ") {
+        return None;
+    }
+    let body = trimmed.to_string();
+    if body.len() < 80 {
+        return None;
+    }
+
+    let mut title = fallback_topic.to_string();
+    for line in body.lines() {
+        if line.starts_with("# ") {
+            title = line.trim_start_matches("# ").trim().to_string();
+            break;
+        }
+    }
+
+    let mut summary = String::new();
+    for line in body.lines() {
+        let l = line.trim();
+        if !l.is_empty() && !l.starts_with('#') {
+            summary = l.chars().take(120).collect();
+            break;
+        }
+    }
+
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+
+    Some(Lesson {
+        id: format!("gen_{timestamp}"),
+        title,
+        summary,
+        body,
+        from_topic: Some(fallback_topic.to_string()),
+        quiz: Vec::new(),
+        related: None,
+        created_at: Some(timestamp),
+    })
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -345,6 +625,40 @@ Hope this was helpful!"##;
     fn test_parse_lesson_missing_json_reports_error() {
         let raw = "I am sorry, but I cannot fulfill this request.";
         let err = parse_lesson_response(raw, "UART").unwrap_err();
-        assert!(err.contains("no JSON object '{' found"));
+        assert!(err.contains("Could not extract lesson content"));
+    }
+
+    #[test]
+    fn test_parse_lesson_with_broken_line_19_syntax_error() {
+        let raw = r##"{
+  "related": [
+    { "topic": "Memory Protection Unit (MPU) Configuration for Cache Control", "pct": 85 },
+    { "topic": "Interrupt Latency", "pct": 75 }
+  ],
+  "title": "Memory Protection Unit (MPU) Setup",
+  "summary": "Hardware MPU regions and cache attributes",
+  "body": "# MPU Setup\n\n```c\nMPU->RBAR = 0x20000000 | "broken unescaped quote on line 19";\n```\n\nGotchas:\nAlignment.",
+  "quiz": [
+    {
+      "q": "What is MPU minimum alignment?",
+      "options": ["Region size", "32 bytes", "4 KB", "1 MB"],
+      "answer": 0,
+      "explain": "Base must align with size."
+    }
+  ]
+}"##;
+        let l = parse_lesson_response(raw, "MPU").expect("fallback should deterministically rescue broken line 19");
+        assert_eq!(l.title, "Memory Protection Unit (MPU) Setup");
+        assert!(l.body.contains("MPU Setup"));
+        assert_eq!(l.quiz.len(), 1);
+        assert_eq!(l.quiz[0].answer, 0);
+    }
+
+    #[test]
+    fn test_parse_lesson_raw_markdown_fallback() {
+        let raw = "# Interrupt Controller Architecture\n\nThe NVIC handles exception stacking.\n\n```c\nNVIC_EnableIRQ(USART1_IRQn);\n```";
+        let l = parse_lesson_response(raw, "NVIC").expect("should extract raw markdown lesson");
+        assert_eq!(l.title, "Interrupt Controller Architecture");
+        assert!(l.body.contains("NVIC_EnableIRQ"));
     }
 }

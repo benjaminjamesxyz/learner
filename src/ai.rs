@@ -437,9 +437,15 @@ pub async fn antigravity_chat(
             })),
         }
     }
+    let mut gen_config = serde_json::json!({
+        "maxOutputTokens": max_output_tokens.unwrap_or(MAX_OUTPUT_TOKENS)
+    });
+    if system_text.contains("JSON") || system_text.contains("json") {
+        gen_config["responseMimeType"] = serde_json::json!("application/json");
+    }
     let mut request = serde_json::json!({
         "contents": contents,
-        "generationConfig": { "maxOutputTokens": max_output_tokens.unwrap_or(MAX_OUTPUT_TOKENS) }
+        "generationConfig": gen_config
     });
     if !system_text.is_empty() {
         request["systemInstruction"] = serde_json::json!({ "parts": [{ "text": system_text }] });
