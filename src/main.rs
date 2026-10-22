@@ -23,6 +23,7 @@ const PRISM_C_JS: &str = include_str!("../assets/vendor/prism-c.min.js");
 const PRISM_CPP_JS: &str = include_str!("../assets/vendor/prism-cpp.min.js");
 const PRISM_BASH_JS: &str = include_str!("../assets/vendor/prism-bash.min.js");
 const PRISM_PYTHON_JS: &str = include_str!("../assets/vendor/prism-python.min.js");
+const DIAGRAM_ENGINE_JS: &str = include_str!("../assets/vendor/diagram-engine.js");
 fn build_custom_head() -> String {
     format!(
         r#"
@@ -111,7 +112,7 @@ fn do_teach(
 #[component]
 fn App() -> Element {
     let stored = state::load_state();
-    let initial_current = stored.lessons.first().map(|l| l.id.clone());
+    let initial_current = stored.current_id.or_else(|| stored.lessons.first().map(|l| l.id.clone()));
 
     let mut lessons = use_signal(|| stored.lessons);
     let mut completed = use_signal(|| stored.completed);
@@ -157,6 +158,7 @@ fn App() -> Element {
                         injectScript({PRISM_CPP_JS:?});
                         injectScript({PRISM_BASH_JS:?});
                         injectScript({PRISM_PYTHON_JS:?});
+                        injectScript({DIAGRAM_ENGINE_JS:?});
                         if (window.mermaid) {{
                             window.mermaid.initialize({{
                                 startOnLoad: false,
@@ -200,6 +202,7 @@ fn App() -> Element {
             lessons: lessons.read().clone(),
             completed: completed.read().clone(),
             settings: settings.read().clone(),
+            current_id: current_id.read().clone(),
         };
         let _ = state::save_state(&s);
     });

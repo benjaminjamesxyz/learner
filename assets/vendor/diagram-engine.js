@@ -1,0 +1,355 @@
+// diagram-engine.js: Resilient rendering, repair, pan/zoom, and modal viewer for Mermaid & WaveDrom
+
+(function() {
+  function sanitizeMarkdown(body) {
+    if (!body) return "";
+    const fences = (body.match(/```/g) || []).length;
+    if (fences % 2 !== 0) body += "\n```\n";
+    return body;
+  }
+
+  function repairWaveDrom(src) {
+    let s = (src || "").trim();
+    s = s.replace(/^```(?:wavedrom)?\s*/i, "").replace(/```\s*$/, "").trim();
+    s = s.replace(/\/\/.*$/gm, "");
+    s = s.replace(/\/\*[\s\S]*?\*\//g, "");
+    s = s.replace(/'/g, '"');
+    s = s.replace(/,\s*([}\]])/g, "$1");
+    s = s.replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":');
+    try {
+      return JSON.parse(s);
+    } catch {
+      let openBraces = (s.match(/{/g) || []).length - (s.match(/}/g) || []).length;
+      let openBrackets = (s.match(/\[/g) || []).length - (s.match(/\]/g) || []).length;
+      while (openBrackets > 0) { s += "]"; openBrackets--; }
+      while (openBraces > 0) { s += "}"; openBraces--; }
+      s = s.replace(/,\s*([}\]])/g, "$1");
+      return JSON.parse(s);
+    }
+  }
+
+  function repairMermaid(src) {
+    if (!src || !src.trim()) return "";
+    let cleanSrc = src.trim();
+    cleanSrc = cleanSrc.replace(/^```(?:mermaid)?\s*/i, "").replace(/```\s*$/, "").trim();
+
+    let lines = cleanSrc.split("\n");
+    const knownHeaders = /^\s*(graph|flowchart|sequenceDiagram|stateDiagram|classDiagram|erDiagram|gantt|pie|gitGraph|C4Context|mindmap|timeline|quadrantChart|xychart|block)/i;
+    const firstNonEmpty = lines.find((l) => l.trim().length > 0) || "";
+    if (!knownHeaders.test(firstNonEmpty)) {
+      lines.unshift("flowchart TD");
+    }
+
+    let fixed = [];
+    let isSeq = false;
+    let inSubgraph = 0;
+
+    for (let rawLine of lines) {
+      let line = rawLine;
+      let l = line.trim();
+      if (!l) { fixed.push(line); continue; }
+
+      if (/^\s*sequenceDiagram/i.test(l)) isSeq = true;
+      if (/^\s*subgraph/i.test(l)) inSubgraph++;
+      if (/^\s*end\s*$/i.test(l)) inSubgraph = Math.max(0, inSubgraph - 1);
+
+      // Drop truncated/dangling arrows without targets: "A -->"
+      if (/(-->|---|-.->|==>|\->|\->>)\s*$/.test(l)) continue;
+
+      if (isSeq) {
+        const colonIdx = l.indexOf(":");
+        if (colonIdx !== -1) {
+          const prefix = l.slice(0, colonIdx + 1);
+          let msg = l.slice(colonIdx + 1);
+          msg = msg.replace(/->>/g, "→").replace(/-->>/g, "⇢").replace(/->/g, "→").replace(/-->/g, "⇢");
+          msg = msg.replace(/;/g, " — ");
+          msg = msg.replace(/([^\w&])>([^\w&])/g, "$1gt$2").replace(/([^\w&])<([^\w&])/g, "$1lt$2");
+          line = line.slice(0, line.indexOf(l)) + prefix + msg;
+        }
+      } else {
+        // Fix link labels: --- |text| -> ---|"text"|
+        line = line.replace(/(-->|---|-.->|==>)\s*\|([^|]+)\|/g, (match, arrow, text) => {
+          let clean = text.trim().replace(/^"/, "").replace(/"$/, "").replace(/"/g, "'").replace(/;/g, " ");
+          return `${arrow}|"${clean}"|`;
+        });
+        // Fix unquoted node labels with special chars: A[foo: bar (baz)] -> A["foo: bar (baz)"]
+        line = line.replace(/([a-zA-Z0-9_-]+)\[([^\]"\n]*[\(\)\{\}\:\>\<\\/][^\]"\n]*)\]/g, (match, id, label) => {
+          const clean = label.trim().replace(/"/g, "'");
+          return `${id}["${clean}"]`;
+        });
+        if (line.includes("[") && !line.includes("]")) {
+          line = line + "]";
+        }
+      }
+      fixed.push(line);
+    }
+
+    while (inSubgraph > 0) {
+      fixed.push("    end");
+      inSubgraph--;
+    }
+
+    return fixed.join("\n");
+  }
+
+  function ensureDiagramModal() {
+    let modal = document.getElementById("diagram-modal");
+    if (!modal) {
+      modal = document.createElement("dialog");
+      modal.id = "diagram-modal";
+      modal.innerHTML = `
+        <div class="dm-wrap">
+          <div class="dm-head">
+            <span id="dm-title">Diagram Inspector</span>
+            <button type="button" id="btn-close-dm" class="ghost" aria-label="Close modal">✕</button>
+          </div>
+          <div id="dm-body" class="dm-body"></div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+    }
+    return modal;
+  }
+
+  function openDiagramModal(svgEl, title) {
+    if (!svgEl) return;
+    const modal = ensureDiagramModal();
+    const titleEl = document.getElementById("dm-title");
+    if (titleEl) titleEl.textContent = title || "Diagram Inspector";
+    const body = document.getElementById("dm-body");
+    body.innerHTML = "";
+    const clone = svgEl.cloneNode(true);
+    clone.style.transform = "none";
+    body.appendChild(clone);
+    modal.showModal();
+
+    let mScale = 1.0;
+    let mPanX = 0;
+    let mPanY = 0;
+    let mPanning = false;
+    let mStartX = 0;
+    let mStartY = 0;
+
+    function mUpdate() {
+      clone.style.transform = `translate(${mPanX}px, ${mPanY}px) scale(${mScale})`;
+    }
+
+    body.onwheel = (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.15 : 0.85;
+      mScale = Math.min(Math.max(mScale * factor, 0.4), 6.0);
+      mUpdate();
+    };
+
+    body.onmousedown = (e) => {
+      if (e.button !== 0) return;
+      mPanning = true;
+      mStartX = e.clientX - mPanX;
+      mStartY = e.clientY - mPanY;
+      body.classList.add("panning");
+      e.preventDefault();
+    };
+
+    const onModalMove = (e) => {
+      if (!mPanning) return;
+      mPanX = e.clientX - mStartX;
+      mPanY = e.clientY - mStartY;
+      mUpdate();
+    };
+
+    const onModalUp = () => {
+      if (mPanning) {
+        mPanning = false;
+        body.classList.remove("panning");
+      }
+    };
+
+    window.addEventListener("mousemove", onModalMove);
+    window.addEventListener("mouseup", onModalUp);
+
+    const closeBtn = document.getElementById("btn-close-dm");
+    if (closeBtn) {
+      closeBtn.onclick = () => {
+        window.removeEventListener("mousemove", onModalMove);
+        window.removeEventListener("mouseup", onModalUp);
+        modal.close();
+      };
+    }
+  }
+
+  function attachDiagramViewer(wrap, stage, title) {
+    let scale = 1.0;
+    let panX = 0;
+    let panY = 0;
+    let isPanning = false;
+    let startX = 0;
+    let startY = 0;
+
+    function updateTransform() {
+      const svg = stage.querySelector("svg");
+      if (!svg) return;
+      svg.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+    }
+
+    const tb = document.createElement("div");
+    tb.className = "diagram-toolbar";
+    tb.innerHTML = `
+      <button type="button" class="dt-btn" data-act="zoom-in" title="Zoom In (+)">+</button>
+      <button type="button" class="dt-btn" data-act="reset" title="Reset Zoom">⟲</button>
+      <button type="button" class="dt-btn" data-act="zoom-out" title="Zoom Out (−)">−</button>
+      <button type="button" class="dt-btn" data-act="modal" title="Inspect Fullscreen">⛶</button>
+    `;
+    tb.onclick = (e) => {
+      e.stopPropagation();
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      const act = btn.dataset.act;
+      if (act === "zoom-in") {
+        scale = Math.min(scale * 1.3, 4.0);
+        updateTransform();
+      } else if (act === "zoom-out") {
+        scale = Math.max(scale / 1.3, 0.5);
+        updateTransform();
+      } else if (act === "reset") {
+        scale = 1.0;
+        panX = 0;
+        panY = 0;
+        updateTransform();
+      } else if (act === "modal") {
+        openDiagramModal(stage.querySelector("svg"), title);
+      }
+    };
+    wrap.appendChild(tb);
+
+    stage.addEventListener("wheel", (e) => {
+      if (e.ctrlKey || e.metaKey || scale > 1.05) {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.15 : 0.85;
+        scale = Math.min(Math.max(scale * factor, 0.4), 4.5);
+        updateTransform();
+      }
+    }, { passive: false });
+
+    stage.addEventListener("mousedown", (e) => {
+      if (e.button !== 0 || (scale <= 1.05 && panX === 0 && panY === 0)) return;
+      isPanning = true;
+      startX = e.clientX - panX;
+      startY = e.clientY - panY;
+      stage.classList.add("panning");
+      e.preventDefault();
+    });
+
+    const onMove = (e) => {
+      if (!isPanning) return;
+      panX = e.clientX - startX;
+      panY = e.clientY - startY;
+      updateTransform();
+    };
+
+    const onUp = () => {
+      if (isPanning) {
+        isPanning = false;
+        stage.classList.remove("panning");
+      }
+    };
+
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+
+    stage.addEventListener("dblclick", () => {
+      scale = 1.0;
+      panX = 0;
+      panY = 0;
+      updateTransform();
+    });
+  }
+
+  function renderDiagramError(wrap, type, rawCode) {
+    wrap.className = "diagram-wrap diagram-error-card";
+    const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    wrap.innerHTML = `
+      <div class="dec-head">
+        <span class="dec-badge">⚠️ Diagram syntax issue</span>
+      </div>
+      <pre class="dec-code"><code>${escape(rawCode)}</code></pre>
+    `;
+  }
+
+  let n = 0;
+  async function enhanceDiagrams(container) {
+    if (!container) return;
+    const blocks = container.querySelectorAll("pre code.language-mermaid, pre code.language-wavedrom, .language-mermaid pre code, .language-wavedrom pre code");
+    
+    for (const code of blocks) {
+      const pre = code.closest("pre");
+      if (!pre || pre.dataset.rendered === "1") continue;
+      pre.dataset.rendered = "1";
+      const src = code.textContent;
+
+      if (code.classList.contains("language-wavedrom") || pre.parentElement?.classList.contains("language-wavedrom")) {
+        const wrap = document.createElement("div");
+        wrap.className = "diagram-wrap wavedrom";
+        const stage = document.createElement("div");
+        stage.className = "diagram-stage";
+        const wid = `wd-${Date.now().toString(36)}-`;
+        stage.id = wid + n;
+        wrap.appendChild(stage);
+        pre.replaceWith(wrap);
+        try {
+          const obj = repairWaveDrom(src);
+          if (window.WaveDrom && typeof window.WaveDrom.RenderWaveForm === "function") {
+            window.WaveDrom.RenderWaveForm(n, obj, wid);
+            stage.querySelectorAll("rect").forEach((r) => {
+              if (parseFloat(r.getAttribute("width") || 0) > 200) r.style.fill = "transparent";
+            });
+            attachDiagramViewer(wrap, stage, obj?.head?.text || "Waveform Diagram");
+          }
+        } catch (e) {
+          console.error("wavedrom render failed:", e);
+          renderDiagramError(wrap, "wavedrom", src);
+        }
+        n++;
+        continue;
+      }
+
+      // Mermaid diagram
+      if (window.mermaid) {
+        const wrap = document.createElement("div");
+        wrap.className = "diagram-wrap mermaid";
+        const stage = document.createElement("div");
+        stage.className = "diagram-stage";
+        wrap.appendChild(stage);
+
+        let rendered = false;
+        const candidates = [repairMermaid(src), src];
+        for (const candidate of candidates) {
+          const id = `mmd-${Date.now().toString(36)}-${n++}`;
+          try {
+            const res = await window.mermaid.render(id, candidate);
+            const svg = typeof res === "string" ? res : res.svg;
+            stage.innerHTML = svg;
+            attachDiagramViewer(wrap, stage, "Flowchart / Sequence Diagram");
+            pre.replaceWith(wrap);
+            rendered = true;
+            break;
+          } catch (e) {
+            const el = document.getElementById(id);
+            if (el) el.remove();
+          }
+        }
+        if (!rendered) {
+          console.warn("mermaid render failed even after auto-repair:", src);
+          renderDiagramError(wrap, "mermaid", src);
+          pre.replaceWith(wrap);
+        }
+      }
+    }
+  }
+
+  // Export to window
+  window.repairMermaid = repairMermaid;
+  window.repairWaveDrom = repairWaveDrom;
+  window.enhanceDiagrams = enhanceDiagrams;
+  window.attachDiagramViewer = attachDiagramViewer;
+  window.openDiagramModal = openDiagramModal;
+})();

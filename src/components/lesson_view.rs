@@ -41,19 +41,17 @@ pub fn LessonView(
                             console.warn('KaTeX error:', e);
                         }
                     }
-                    if (window.mermaid && typeof window.mermaid.run === 'function') {
+                    if (window.enhanceDiagrams) {
                         try {
-                            window.mermaid.run({ querySelector: '#lesson-body .language-mermaid pre code' });
+                            window.enhanceDiagrams(body);
                         } catch (e) {
-                            console.warn('Mermaid error:', e);
+                            console.warn('enhanceDiagrams error:', e);
                         }
                     }
-                    if (window.WaveDrom && typeof window.WaveDrom.ProcessAll === 'function') {
+                    if (window.Prism && typeof window.Prism.highlightAllUnder === 'function') {
                         try {
-                            window.WaveDrom.ProcessAll();
-                        } catch (e) {
-                            console.warn('WaveDrom error:', e);
-                        }
+                            window.Prism.highlightAllUnder(body);
+                        } catch (e) {}
                     }
                 }
             "#;

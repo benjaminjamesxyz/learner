@@ -88,6 +88,8 @@ pub struct StoredState {
     pub completed: Vec<String>,
     #[serde(default)]
     pub settings: Settings,
+    #[serde(default)]
+    pub current_id: Option<String>,
 }
 
 pub fn app_data_dir() -> PathBuf {
@@ -117,6 +119,7 @@ pub fn load_state() -> StoredState {
         lessons,
         completed: Vec::new(),
         settings: Settings::default(),
+        current_id: None,
     }
 }
 
