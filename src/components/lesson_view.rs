@@ -1,0 +1,188 @@
+use dioxus::prelude::*;
+use crate::components::quiz::QuizComponent;
+use crate::markdown::render_markdown;
+use crate::state::Lesson;
+
+#[component]
+pub fn LessonView(
+    lesson: Lesson,
+    is_completed: bool,
+    on_toggle_complete: EventHandler<()>,
+    on_prev: EventHandler<()>,
+    on_next: EventHandler<()>,
+    has_prev: bool,
+    has_next: bool,
+    on_delete: EventHandler<()>,
+    on_export_markdown: EventHandler<()>,
+    on_export_anki: EventHandler<()>,
+    #[props(default)]
+    on_select_topic: Option<EventHandler<String>>,
+) -> Element {
+    let rendered_html = render_markdown(&lesson.body);
+
+    // Post-mount / post-render evaluation for KaTeX, Mermaid, and WaveDrom
+    use_effect(use_reactive(&lesson.id, move |_| {
+        spawn(async move {
+            let eval_script = r#"
+                const body = document.getElementById('lesson-body');
+                if (body) {
+                    if (window.renderMathInElement) {
+                        try {
+                            window.renderMathInElement(body, {
+                                delimiters: [
+                                    { left: "$$", right: "$$", display: true },
+                                    { left: "$", right: "$", display: false },
+                                    { left: "\\(", right: "\\)", display: false },
+                                    { left: "\\[", right: "\\]", display: true }
+                                ],
+                                throwOnError: false
+                            });
+                        } catch (e) {
+                            console.warn('KaTeX error:', e);
+                        }
+                    }
+                    if (window.mermaid && typeof window.mermaid.run === 'function') {
+                        try {
+                            window.mermaid.run({ querySelector: '#lesson-body .language-mermaid pre code' });
+                        } catch (e) {
+                            console.warn('Mermaid error:', e);
+                        }
+                    }
+                    if (window.WaveDrom && typeof window.WaveDrom.ProcessAll === 'function') {
+                        try {
+                            window.WaveDrom.ProcessAll();
+                        } catch (e) {
+                            console.warn('WaveDrom error:', e);
+                        }
+                    }
+                }
+            "#;
+            let _ = document::eval(eval_script);
+        });
+    }));
+
+    let complete_btn_text = if is_completed { "✓ Completed" } else { "Mark complete" };
+    let mut complete_btn_class = String::from("ghost");
+    if is_completed {
+        complete_btn_class.push_str(" done");
+    }
+
+    // Extract related topics if any
+    let related_items = lesson.related.clone().unwrap_or_default();
+
+    rsx! {
+        div {
+            id: "lesson-content",
+            div {
+                class: "lesson-head",
+                h2 {
+                    id: "lesson-title",
+                    "{lesson.title}"
+                }
+                div {
+                    class: "lesson-actions",
+                    button {
+                        id: "btn-export-md",
+                        class: "ghost",
+                        title: "Save lesson Markdown to Downloads",
+                        onclick: move |_| on_export_markdown.call(()),
+                        "📥 .md"
+                    }
+                    button {
+                        id: "btn-export-anki",
+                        class: "ghost",
+                        title: "Export quiz cards for Anki",
+                        onclick: move |_| on_export_anki.call(()),
+                        "🗂 Anki"
+                    }
+                    button {
+                        id: "btn-delete",
+                        class: "ghost danger",
+                        title: "Delete this lesson",
+                        onclick: move |_| on_delete.call(()),
+                        "Delete"
+                    }
+                    button {
+                        id: "btn-complete",
+                        class: "{complete_btn_class}",
+                        onclick: move |_| on_toggle_complete.call(()),
+                        "{complete_btn_text}"
+                    }
+                    button {
+                        id: "btn-prev",
+                        class: "ghost",
+                        disabled: !has_prev,
+                        onclick: move |_| on_prev.call(()),
+                        "← Prev"
+                    }
+                    button {
+                        id: "btn-next",
+                        class: "ghost",
+                        disabled: !has_next,
+                        onclick: move |_| on_next.call(()),
+                        "Next →"
+                    }
+                }
+            }
+
+            // Lesson body article
+            article {
+                id: "lesson-body",
+                class: "markdown",
+                dangerous_inner_html: "{rendered_html}"
+            }
+
+            // Embedded Quiz component
+            QuizComponent {
+                quiz: lesson.quiz.clone(),
+                on_complete: move |_| {
+                    if !is_completed {
+                        on_toggle_complete.call(());
+                    }
+                }
+            }
+
+            // Related topics section
+            if !related_items.is_empty() {
+                section {
+                    id: "related-section",
+                    h3 { "Explore related" }
+                    div {
+                        id: "related-list",
+                        for (idx, item) in related_items.iter().enumerate() {
+                            {
+                                let topic = item.get("topic")
+                                    .and_then(|t| t.as_str())
+                                    .unwrap_or("")
+                                    .to_string();
+                                let pct = item.get("pct")
+                                    .and_then(|p| p.as_i64())
+                                    .unwrap_or(0);
+
+                                if !topic.is_empty() {
+                                    let topic_cloned = topic.clone();
+                                    rsx! {
+                                        button {
+                                            key: "{idx}",
+                                            class: "related-item suggest",
+                                            onclick: move |_| {
+                                                if let Some(ref cb) = on_select_topic {
+                                                    cb.call(topic_cloned.clone());
+                                                }
+                                            },
+                                            span { class: "r-pct", "{pct}%" }
+                                            span { class: "r-text", "{topic}" }
+                                            span { class: "r-hint", "generate →" }
+                                        }
+                                    }
+                                } else {
+                                    rsx! {}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,105 @@
+use pulldown_cmark::{html, CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd};
+
+/// Parses markdown into HTML with pulldown-cmark.
+/// GitHub-flavored markdown is supported (tables, footnotes, strikethrough, tasklists).
+/// Code blocks with language "wavedrom" or "mermaid" are converted into
+/// <div class="language-wavedrom">...</div> and <div class="language-mermaid">...</div> wrappers.
+/// Inline $...$ and block $$...$$ KaTeX formulas are preserved intact for client-side auto-render.
+pub fn render_markdown(md: &str) -> String {
+    let mut options = Options::empty();
+    options.insert(Options::ENABLE_TABLES);
+    options.insert(Options::ENABLE_FOOTNOTES);
+    options.insert(Options::ENABLE_STRIKETHROUGH);
+    options.insert(Options::ENABLE_TASKLISTS);
+
+    let parser = Parser::new_ext(md, options);
+
+    let mut custom_events = Vec::new();
+    let mut in_custom_block: Option<String> = None;
+    let mut custom_block_text = String::new();
+
+    for event in parser {
+        match event {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang))) => {
+                let l = lang.trim().to_lowercase();
+                if l == "wavedrom" || l == "mermaid" {
+                    in_custom_block = Some(l);
+                    custom_block_text.clear();
+                } else {
+                    custom_events.push(Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang))));
+                }
+            }
+            Event::End(TagEnd::CodeBlock) => {
+                if let Some(lang) = in_custom_block.take() {
+                    let escaped_text = html_escape(&custom_block_text);
+                    let html_chunk = format!(
+                        r#"<div class="language-{}"><pre><code class="language-{}">{}</code></pre></div>"#,
+                        lang, lang, escaped_text
+                    );
+                    custom_events.push(Event::Html(CowStr::Boxed(html_chunk.into_boxed_str())));
+                    custom_block_text.clear();
+                } else {
+                    custom_events.push(event);
+                }
+            }
+            Event::Text(text) => {
+                if in_custom_block.is_some() {
+                    custom_block_text.push_str(&text);
+                } else {
+                    custom_events.push(Event::Text(text));
+                }
+            }
+            other => {
+                custom_events.push(other);
+            }
+        }
+    }
+
+    let mut html_output = String::new();
+    html::push_html(&mut html_output, custom_events.into_iter());
+    html_output
+}
+
+fn html_escape(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for c in input.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_render_markdown_basic() {
+        let md = "# Title\n\nHello **world**!";
+        let html = render_markdown(md);
+        assert!(html.contains("<h1>Title</h1>"));
+        assert!(html.contains("<strong>world</strong>"));
+    }
+
+    #[test]
+    fn test_render_mermaid_and_wavedrom() {
+        let md = "```mermaid\ngraph TD;\nA-->B;\n```\n\n```wavedrom\n{signal: []}\n```";
+        let html = render_markdown(md);
+        assert!(html.contains(r#"<div class="language-mermaid"><pre><code class="language-mermaid">graph TD;"#));
+        assert!(html.contains(r#"<div class="language-wavedrom"><pre><code class="language-wavedrom">{signal: []}"#));
+    }
+
+    #[test]
+    fn test_katex_delimiters_intact() {
+        let md = "Formula: $E = mc^2$ and block:\n\n$$V = IR$$";
+        let html = render_markdown(md);
+        assert!(html.contains("$E = mc^2$"));
+        assert!(html.contains("$$V = IR$$"));
+    }
+}

@@ -1,0 +1,572 @@
+//! Google Cloud Code Assist & OpenAI-compatible AI backend for Dioxus.
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+
+const CLIENT_ID: &str = "REDACTED_OAUTH_CLIENT_ID";
+const CLIENT_SECRET: &str = "REDACTED_OAUTH_CLIENT_SECRET";
+const ANTIGRAVITY_CLIENT_ID: &str = "1071006060591-tmhsin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com";
+const ANTIGRAVITY_CLIENT_SECRET: &str = "REDACTED_OAUTH_CLIENT_SECRET";
+const AUTHORIZE_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
+const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
+const USERINFO_URL: &str = "https://www.googleapis.com/oauth2/v1/userinfo?alt=json";
+const SCOPES: &str = "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile";
+const REDIRECT_URI: &str = "http://127.0.0.1:8085/oauth2callback";
+const CALLBACK_ADDR: &str = "127.0.0.1:8085";
+
+const DAILY_ENDPOINT: &str = "https://daily-cloudcode-pa.googleapis.com";
+const PRIMARY_ENDPOINT: &str = "https://cloudcode-pa.googleapis.com";
+const ANTIGRAVITY_UA: &str = "antigravity/hub/2.24.0 (aidev_client; os_type=linux; arch=x64; cl=963137146)";
+const USER_AGENT_PREFIX: &str = "GeminiCLI/0.46.0";
+const CLIENT_METADATA: &str = "ideType=IDE_UNSPECIFIED,platform=PLATFORM_UNSPECIFIED,pluginType=GEMINI";
+const EXPIRY_SKEW_MS: i64 = 300_000;
+const MAX_OUTPUT_TOKENS: i64 = 8192;
+
+pub const SUPPORTED_MODELS: &[&str] = &[
+    "gemini-3.8-flash-low",
+    "gemini-3.8-flash-medium",
+    "gemini-3.8-flash-high",
+    "gemini-3.8-flash-tiered",
+];
+
+fn user_agent(model: &str) -> String {
+    format!("{USER_AGENT_PREFIX}/{model} (linux; x64; terminal)")
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Credentials {
+    pub access_token: String,
+    pub refresh_token: String,
+    pub expires_at_ms: i64,
+    pub project_id: String,
+    pub email: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct AgChatMsg {
+    pub role: String,
+    pub content: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct AgStatus {
+    pub logged_in: bool,
+    pub email: String,
+    pub source: String,
+    pub project_id: String,
+}
+
+fn creds_path() -> PathBuf {
+    crate::state::app_data_dir().join("antigravity.json")
+}
+
+fn load_creds_sync() -> Result<Option<Credentials>, String> {
+    let path = creds_path();
+    match std::fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|e| format!("corrupt antigravity.json: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+async fn load_creds() -> Result<Option<Credentials>, String> {
+    tokio::task::spawn_blocking(load_creds_sync)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn save_creds_sync(creds: &Credentials) -> Result<(), String> {
+    let path = creds_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, serde_json::to_vec(creds).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+async fn save_creds(creds: &Credentials) -> Result<(), String> {
+    let creds = creds.clone();
+    tokio::task::spawn_blocking(move || save_creds_sync(&creds))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn omp_antigravity_creds() -> Option<Credentials> {
+    let home = std::env::var("HOME").ok()?;
+    let db_path = format!("{home}/.omp/agent/agent.db");
+    let db = rusqlite::Connection::open_with_flags(
+        &db_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .ok()?;
+    db.busy_timeout(std::time::Duration::from_millis(500)).ok()?;
+    let row: Option<String> = db
+        .query_row(
+            "select data from auth_credentials \
+             where provider = 'google-antigravity' and disabled_cause is null \
+             order by updated_at desc limit 1",
+            [],
+            |r| r.get(0),
+        )
+        .ok()?;
+    let v: serde_json::Value = serde_json::from_str(&row?).ok()?;
+    let access = v["access"].as_str()?.to_string();
+    let refresh = v["refresh"].as_str()?.to_string();
+    let expires = v["expires"].as_i64()?;
+    Some(Credentials {
+        access_token: access,
+        refresh_token: refresh,
+        expires_at_ms: expires,
+        project_id: v["projectId"].as_str().unwrap_or("aicode-consumers").to_string(),
+        email: v["email"].as_str().unwrap_or("").to_string(),
+    })
+}
+
+async fn token_request(params: &[(&str, &str)]) -> Result<(String, i64, Option<String>), String> {
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(TOKEN_URL)
+        .form(&params)
+        .send()
+        .await
+        .map_err(|e| format!("token exchange request failed: {e}"))?;
+    let status = resp.status();
+    let body = resp.text().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        return Err(format!("token exchange error ({status}): {body}"));
+    }
+    let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+    let access = v["access_token"]
+        .as_str()
+        .ok_or("missing access_token in response")?
+        .to_string();
+    let expires_in = v["expires_in"].as_i64().unwrap_or(3600);
+    let refresh = v["refresh_token"].as_str().map(|s| s.to_string());
+    Ok((access, expires_in, refresh))
+}
+
+async fn refresh_access_token(creds: &mut Credentials) -> Result<(), String> {
+    let attempts: &[(&str, &str)] = &[
+        (CLIENT_ID, CLIENT_SECRET),
+        (ANTIGRAVITY_CLIENT_ID, ANTIGRAVITY_CLIENT_SECRET),
+    ];
+    let mut last_err = String::new();
+    for (cid, csec) in attempts {
+        match token_request(&[
+            ("client_id", *cid),
+            ("client_secret", *csec),
+            ("refresh_token", &creds.refresh_token),
+            ("grant_type", "refresh_token"),
+        ])
+        .await
+        {
+            Ok((access, expires_in, new_refresh)) => {
+                creds.access_token = access;
+                creds.expires_at_ms = now_ms() + expires_in * 1000;
+                if let Some(r) = new_refresh {
+                    creds.refresh_token = r;
+                }
+                return Ok(());
+            }
+            Err(e) => {
+                last_err = e;
+            }
+        }
+    }
+    Err(format!("all refresh attempts failed; last: {last_err}"))
+}
+
+async fn discover_project(access: &str, user_override: Option<&str>) -> Result<String, String> {
+    if let Some(p) = user_override {
+        let trimmed = p.trim();
+        if !trimmed.is_empty() {
+            return Ok(trimmed.to_string());
+        }
+    }
+    let client = reqwest::Client::new();
+    for endpoint in &[DAILY_ENDPOINT, PRIMARY_ENDPOINT] {
+        let url = format!("{endpoint}/v1internal:loadCodeAssist");
+        if let Ok(resp) = client
+            .post(&url)
+            .bearer_auth(access)
+            .header("User-Agent", user_agent("gemini-3.8-flash-low"))
+            .header("Client-Metadata", CLIENT_METADATA)
+            .json(&serde_json::json!({
+                "cloudaicompanionProject": null,
+                "metadata": { "ideType": "IDE_UNSPECIFIED" }
+            }))
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(v) = resp.json::<serde_json::Value>().await {
+                    if let Some(p) = v["cloudaicompanionProject"].as_str() {
+                        if !p.is_empty() {
+                            return Ok(p.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok("aicode-consumers".to_string())
+}
+
+pub async fn antigravity_status() -> AgStatus {
+    if let Some(c) = omp_antigravity_creds() {
+        return AgStatus {
+            logged_in: true,
+            email: c.email,
+            source: "omp".to_string(),
+            project_id: c.project_id,
+        };
+    }
+    if let Ok(Some(c)) = load_creds().await {
+        return AgStatus {
+            logged_in: true,
+            email: c.email,
+            source: "own".to_string(),
+            project_id: c.project_id,
+        };
+    }
+    AgStatus {
+        logged_in: false,
+        email: String::new(),
+        source: String::new(),
+        project_id: String::new(),
+    }
+}
+
+pub async fn antigravity_logout() -> Result<(), String> {
+    let path = creds_path();
+    if path.exists() {
+        std::fs::remove_file(path).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn percent_decode(s: &str) -> String {
+    let mut out = Vec::new();
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn extract_code(target: &str) -> Option<String> {
+    let query = target.split_once('?')? .1;
+    let raw = query.split('&').find_map(|kv| {
+        let (k, v) = kv.split_once('=')?;
+        if k == "code" {
+            Some(v)
+        } else {
+            None
+        }
+    })?;
+    Some(percent_decode(raw))
+}
+
+pub async fn antigravity_login(gcp_project: Option<String>) -> Result<serde_json::Value, String> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind(CALLBACK_ADDR)
+        .await
+        .map_err(|e| format!("cannot bind {CALLBACK_ADDR}: {e}"))?;
+
+    let auth_url = format!(
+        "{AUTHORIZE_URL}?response_type=code&client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}\
+         &scope={SCOPES}&access_type=offline&prompt=consent"
+    ).replace(' ', "%20");
+
+    let _ = std::process::Command::new("xdg-open")
+        .arg(&auth_url)
+        .spawn()
+        .map_err(|e| format!("failed to open browser ({auth_url}): {e}"));
+
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(300);
+    let code = loop {
+        let accepted = tokio::time::timeout_at(deadline, listener.accept()).await;
+        let (mut stream, _) = match accepted {
+            Ok(a) => a.map_err(|e| e.to_string())?,
+            Err(_) => return Err("login timed out after 5 minutes".into()),
+        };
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 4096];
+        loop {
+            let n = match tokio::time::timeout(std::time::Duration::from_secs(10), stream.read(&mut chunk)).await {
+                Ok(r) => r.map_err(|e| e.to_string())?,
+                Err(_) => break,
+            };
+            if n == 0 { break; }
+            buf.extend_from_slice(&chunk[..n]);
+            if buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.len() > 65536 { break; }
+        }
+        let req = String::from_utf8_lossy(&buf);
+        let first_line = req.lines().next().unwrap_or("");
+        let target = first_line.split_whitespace().nth(1).unwrap_or("");
+        let code = extract_code(target);
+        let page = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<html><body style='font-family:sans-serif;background:#12151a;color:#e6eaf0;display:grid;place-items:center;height:90vh'><h2>Sign-in complete. You can close this window.</h2></body></html>";
+        let _ = stream.write_all(page.as_bytes()).await;
+        if let Some(code) = code {
+            break code;
+        }
+    };
+
+    let (access, expires_in, refresh) = token_request(&[
+        ("code", &code),
+        ("client_id", CLIENT_ID),
+        ("client_secret", CLIENT_SECRET),
+        ("redirect_uri", REDIRECT_URI),
+        ("grant_type", "authorization_code"),
+    ])
+    .await?;
+
+    let refresh_token = refresh.ok_or("Google did not return a refresh token; try logging in again")?;
+    let client = reqwest::Client::new();
+    let email = client
+        .get(USERINFO_URL)
+        .bearer_auth(&access)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .json::<serde_json::Value>()
+        .await
+        .map_err(|e| e.to_string())?["email"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+
+    let project_id = discover_project(&access, gcp_project.as_deref()).await?;
+
+    let creds = Credentials {
+        access_token: access,
+        refresh_token,
+        expires_at_ms: now_ms() + expires_in * 1000,
+        project_id: project_id.clone(),
+        email: email.clone(),
+    };
+    save_creds(&creds).await?;
+    Ok(serde_json::json!({
+        "email": email,
+        "projectId": project_id,
+    }))
+}
+
+pub fn antigravity_models() -> Vec<String> {
+    SUPPORTED_MODELS.iter().map(|s| s.to_string()).collect()
+}
+
+pub async fn resolve_antigravity_creds(
+    own: Option<Credentials>,
+) -> Result<(Credentials, String, Vec<&'static str>), String> {
+    if let Some(mut borrowed) = omp_antigravity_creds() {
+        if borrowed.expires_at_ms - now_ms() < EXPIRY_SKEW_MS {
+            let _ = refresh_access_token(&mut borrowed).await;
+        }
+        return Ok((
+            borrowed,
+            ANTIGRAVITY_UA.to_string(),
+            vec![DAILY_ENDPOINT, PRIMARY_ENDPOINT],
+        ));
+    }
+
+    let mut creds = own
+        .or_else(|| load_creds_sync().ok().flatten())
+        .ok_or_else(|| "not logged in to Antigravity; click Google Login in Settings".to_string())?;
+
+    if creds.expires_at_ms - now_ms() < EXPIRY_SKEW_MS {
+        refresh_access_token(&mut creds).await?;
+        let _ = save_creds(&creds).await;
+    }
+    Ok((
+        creds,
+        user_agent("gemini-3.8-flash-low"),
+        vec![PRIMARY_ENDPOINT, DAILY_ENDPOINT],
+    ))
+}
+
+pub async fn antigravity_chat(
+    model: &str,
+    messages: &[AgChatMsg],
+    max_output_tokens: Option<i64>,
+    timeout_secs: Option<u64>,
+    on_delta: Option<Box<dyn Fn(String) + Send + Sync>>,
+) -> Result<String, String> {
+    let own = load_creds().await?;
+    let (creds, ua, endpoints) = resolve_antigravity_creds(own).await?;
+
+    let mut system_text = String::new();
+    let mut contents: Vec<serde_json::Value> = Vec::new();
+    for m in messages {
+        match m.role.as_str() {
+            "system" => {
+                system_text.push_str(&m.content);
+                system_text.push_str("\n\n");
+            }
+            "assistant" => contents.push(serde_json::json!({
+                "role": "model", "parts": [{ "text": m.content }]
+            })),
+            _ => contents.push(serde_json::json!({
+                "role": "user", "parts": [{ "text": m.content }]
+            })),
+        }
+    }
+    let mut request = serde_json::json!({
+        "contents": contents,
+        "generationConfig": { "maxOutputTokens": max_output_tokens.unwrap_or(MAX_OUTPUT_TOKENS) }
+    });
+    if !system_text.is_empty() {
+        request["systemInstruction"] = serde_json::json!({ "parts": [{ "text": system_text }] });
+    }
+    let body = serde_json::json!({
+        "project": creds.project_id,
+        "model": model,
+        "request": request,
+        "userAgent": "antigravity",
+        "requestType": "agent"
+    });
+
+    let client = reqwest::Client::new();
+    let mut last_err = String::new();
+
+    for endpoint in endpoints {
+        let url = format!("{endpoint}/v1internal:streamGenerateContent?alt=sse");
+        let req = client
+            .post(&url)
+            .bearer_auth(&creds.access_token)
+            .header("User-Agent", &ua)
+            .header("Client-Metadata", CLIENT_METADATA)
+            .json(&body);
+
+        let timeout = std::time::Duration::from_secs(timeout_secs.unwrap_or(180));
+        let resp = match tokio::time::timeout(timeout, req.send()).await {
+            Ok(Ok(r)) => r,
+            Ok(Err(e)) => {
+                last_err = format!("send failed: {e}");
+                continue;
+            }
+            Err(_) => {
+                last_err = "request timed out".to_string();
+                continue;
+            }
+        };
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let err_body = resp.text().await.unwrap_or_default();
+            last_err = format!("HTTP {status}: {err_body}");
+            continue;
+        }
+
+        // Process SSE stream
+        let mut full_text = String::new();
+        let mut byte_stream = resp.bytes_stream();
+        use futures_util::StreamExt;
+
+        let mut buf = String::new();
+        while let Some(item) = byte_stream.next().await {
+            if let Ok(bytes) = item {
+                buf.push_str(&String::from_utf8_lossy(&bytes));
+                while let Some(pos) = buf.find("\n\n") {
+                    let chunk = buf[..pos].to_string();
+                    buf = buf[pos + 2..].to_string();
+
+                    for line in chunk.lines() {
+                        if let Some(data) = line.strip_prefix("data:") {
+                            let data = data.trim();
+                            if data.is_empty() {
+                                continue;
+                            }
+                            if let Ok(v) = serde_json::from_str::<serde_json::Value>(data) {
+                                if let Some(parts) = v["candidates"][0]["content"]["parts"].as_array() {
+                                    for part in parts {
+                                        if let Some(text) = part["text"].as_str() {
+                                            full_text.push_str(text);
+                                            if let Some(cb) = &on_delta {
+                                                cb(text.to_string());
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return Ok(full_text);
+    }
+    Err(format!("Antigravity chat failed: {last_err}"))
+}
+
+#[derive(Serialize)]
+struct OpenAiChatRequest<'a> {
+    model: &'a str,
+    messages: &'a [AgChatMsg],
+}
+
+pub async fn ai_chat(
+    base_url: &str,
+    api_key: &str,
+    model: &str,
+    messages: &[AgChatMsg],
+) -> Result<String, String> {
+    let base = base_url.trim_end_matches('/');
+    let url = if base.ends_with("/chat/completions") {
+        base.to_string()
+    } else if base.ends_with("/v1") {
+        format!("{base}/chat/completions")
+    } else {
+        format!("{base}/v1/chat/completions")
+    };
+
+    let client = reqwest::Client::new();
+    let mut req = client
+        .post(&url)
+        .json(&OpenAiChatRequest { model, messages });
+    if !api_key.is_empty() {
+        req = req.bearer_auth(api_key);
+    }
+    let resp = req.send().await.map_err(|e| format!("request failed: {e}"))?;
+    let status = resp.status();
+    let body = resp.text().await.map_err(|e| format!("read failed: {e}"))?;
+    if !status.is_success() {
+        let snippet: String = body.chars().take(500).collect();
+        return Err(format!("HTTP {status} from {url}: {snippet}"));
+    }
+    let v: serde_json::Value =
+        serde_json::from_str(&body).map_err(|e| format!("invalid JSON from endpoint: {e}"))?;
+    v["choices"][0]["message"]["content"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| {
+            let snippet: String = body.chars().take(500).collect();
+            format!("unexpected response shape: {snippet}")
+        })
+}

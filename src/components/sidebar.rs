@@ -1,0 +1,146 @@
+use crate::state::Lesson;
+use dioxus::prelude::*;
+
+#[component]
+pub fn Sidebar(
+    lessons: Signal<Vec<Lesson>>,
+    current_id: Signal<Option<String>>,
+    completed: Signal<Vec<String>>,
+    search_query: Signal<String>,
+    home_open: Signal<bool>,
+    on_delete: EventHandler<String>,
+    on_new_topic: EventHandler<()>,
+) -> Element {
+    let mut delete_arm_id = use_signal(|| None::<String>);
+
+    let all_lessons = lessons.read();
+    let query = search_query.read().trim().to_lowercase();
+    let completed_ids = completed.read();
+    let curr_id = current_id.read();
+
+    // Filter lessons matching query in title, summary, or body
+    let filtered_lessons: Vec<(usize, Lesson)> = all_lessons
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| {
+            if query.is_empty() {
+                true
+            } else {
+                l.title.to_lowercase().contains(&query)
+                    || l.summary.to_lowercase().contains(&query)
+                    || l.body.to_lowercase().contains(&query)
+            }
+        })
+        .map(|(i, l)| (i, l.clone()))
+        .collect();
+
+    // Completed count of existing lessons
+    let done_count = completed_ids
+        .iter()
+        .filter(|id| all_lessons.iter().any(|l| &l.id == *id))
+        .count();
+    let total_count = all_lessons.len();
+    let pct = if total_count > 0 {
+        (done_count as f64 / total_count as f64) * 100.0
+    } else {
+        0.0
+    };
+
+    rsx! {
+        div {
+            id: "sidebar",
+            button {
+                id: "btn-new-topic",
+                onclick: move |_| on_new_topic.call(()),
+                "+ New topic"
+            }
+            div {
+                class: "sidebar-search-wrap",
+                input {
+                    id: "sidebar-search",
+                    r#type: "search",
+                    placeholder: "🔍 Search library...",
+                    autocomplete: "off",
+                    value: "{search_query}",
+                    oninput: move |evt| search_query.set(evt.value()),
+                }
+            }
+            div {
+                class: "progress-wrap",
+                style: "padding: 0 10px 8px 10px; margin-left: 0;",
+                title: "Lessons completed",
+                div {
+                    class: "progress-bar",
+                    style: "flex: 1;",
+                    div {
+                        id: "progress-fill",
+                        style: "width: {pct}%;",
+                    }
+                }
+                span {
+                    id: "progress-label",
+                    class: "progress-label",
+                    "{done_count}/{total_count}"
+                }
+            }
+            nav {
+                id: "lesson-list",
+                aria_label: "Lessons",
+                if !query.is_empty() && filtered_lessons.is_empty() {
+                    div {
+                        class: "sidebar-search-empty",
+                        "No matching lessons"
+                    }
+                } else {
+                    for (orig_idx, lesson) in filtered_lessons {
+                        {
+                            let lid = lesson.id.clone();
+                            let lid_click = lesson.id.clone();
+                            let lid_del = lesson.id.clone();
+                            let is_active = curr_id.as_deref() == Some(&lid);
+                            let is_completed = completed_ids.contains(&lid);
+                            let is_armed = delete_arm_id.read().as_deref() == Some(&lid);
+
+                            rsx! {
+                                button {
+                                    key: "{lid}",
+                                    class: if is_active { "lesson-item active" } else { "lesson-item" },
+                                    onclick: move |_| {
+                                        current_id.set(Some(lid_click.clone()));
+                                        home_open.set(false);
+                                    },
+                                    span {
+                                        class: "tick",
+                                        if is_completed {
+                                            "✓"
+                                        } else {
+                                            "{orig_idx + 1}"
+                                        }
+                                    }
+                                    span {
+                                        class: "li-text",
+                                        "{lesson.title}"
+                                    }
+                                    span {
+                                        class: if is_armed { "li-del confirming" } else { "li-del" },
+                                        title: "Delete lesson",
+                                        onclick: move |e| {
+                                            e.stop_propagation();
+                                            if delete_arm_id.read().as_deref() == Some(&lid_del) {
+                                                delete_arm_id.set(None);
+                                                on_delete.call(lid_del.clone());
+                                            } else {
+                                                delete_arm_id.set(Some(lid_del.clone()));
+                                            }
+                                        },
+                                        if is_armed { "Sure?" } else { "×" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
