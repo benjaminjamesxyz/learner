@@ -359,11 +359,11 @@ fn extract_body_fallback(s: &str) -> Option<String> {
                         "\", \"quiz\"",
                         "\",\"quiz\"",
                         "\",\n  \"related\"",
+                        "\",\r\n  \"related\"",
                         "\", \"related\"",
                         "\",\"related\"",
-                        "\"\n}",
-                        "\"\r\n}",
-                        "\"}",
+                        "\",\n  \"title\"",
+                        "\", \"title\"",
                     ];
                     let mut best_end = None;
                     for marker in &end_markers {
@@ -380,6 +380,17 @@ fn extract_body_fallback(s: &str) -> Option<String> {
                         let before_quiz = &start_quote[..quiz_pos];
                         if let Some(last_q) = before_quiz.rfind('"') {
                             return Some(unescape_json_string(&before_quiz[..last_q]));
+                        }
+                    } else if let Some(rel_pos) = start_quote.find("\"related\"") {
+                        let before_rel = &start_quote[..rel_pos];
+                        if let Some(last_q) = before_rel.rfind('"') {
+                            return Some(unescape_json_string(&before_rel[..last_q]));
+                        }
+                    }
+                    if let Some(last_quote) = start_quote.rfind('"') {
+                        let tail = start_quote[last_quote + 1..].trim();
+                        if tail == "}" || tail.is_empty() {
+                            return Some(unescape_json_string(&start_quote[..last_quote]));
                         }
                     }
                     return Some(unescape_json_string(start_quote));

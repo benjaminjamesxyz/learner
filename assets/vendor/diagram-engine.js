@@ -89,8 +89,21 @@
           const clean = label.trim().replace(/"/g, "'");
           return `${id}["${clean}"]`;
         });
-        if (line.includes("[") && !line.includes("]")) {
-          line = line + "]";
+        line = line.replace(/\\+\s*$/, "");
+        if (line.includes('{"') && !line.includes('"}')) {
+          line = line + '"}';
+        } else if (line.includes('{') && !line.includes('}')) {
+          line = line + '}';
+        }
+        if (line.includes('["') && !line.includes('"]')) {
+          line = line + '"]';
+        } else if (line.includes('[') && !line.includes(']')) {
+          line = line + ']';
+        }
+        if (line.includes('("') && !line.includes('")')) {
+          line = line + '")';
+        } else if (line.includes('(') && !line.includes(')')) {
+          line = line + ')';
         }
       }
       fixed.push(line);
