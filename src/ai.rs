@@ -449,7 +449,11 @@ pub async fn antigravity_chat(
         "model": model,
         "request": request,
         "userAgent": "antigravity",
-        "requestType": "agent"
+        "requestType": "agent",
+        "requestId": format!("{:032x}", std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos() as u128 | (d.as_secs() as u128) << 32)
+            .unwrap_or(0)),
     });
 
     let client = reqwest::Client::new();
@@ -489,36 +493,43 @@ pub async fn antigravity_chat(
         let mut byte_stream = resp.bytes_stream();
         use futures_util::StreamExt;
 
-        let mut buf = String::new();
+        let mut buf: Vec<u8> = Vec::new();
+        let mut stream_error: Option<String> = None;
         while let Some(item) = byte_stream.next().await {
-            if let Ok(bytes) = item {
-                buf.push_str(&String::from_utf8_lossy(&bytes));
-                while let Some(pos) = buf.find("\n\n") {
-                    let chunk = buf[..pos].to_string();
-                    buf = buf[pos + 2..].to_string();
-
-                    for line in chunk.lines() {
-                        if let Some(data) = line.strip_prefix("data:") {
-                            let data = data.trim();
-                            if data.is_empty() {
-                                continue;
-                            }
-                            if let Ok(v) = serde_json::from_str::<serde_json::Value>(data) {
-                                if let Some(parts) = v["candidates"][0]["content"]["parts"].as_array() {
-                                    for part in parts {
-                                        if let Some(text) = part["text"].as_str() {
-                                            full_text.push_str(text);
-                                            if let Some(cb) = &on_delta {
-                                                cb(text.to_string());
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+            let chunk = match item {
+                Ok(c) => c,
+                Err(e) => return Err(format!("stream read failed: {e}")),
+            };
+            buf.extend_from_slice(&chunk);
+            while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
+                let drained = buf.drain(..=pos).collect::<Vec<u8>>();
+                let line = String::from_utf8_lossy(&drained);
+                let data = line.trim_end();
+                let Some(data) = data.strip_prefix("data:") else { continue };
+                let data = data.trim();
+                if data.is_empty() || data == "[DONE]" {
+                    continue;
+                }
+                let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else { continue };
+                if let Some(err) = v["error"]["message"].as_str() {
+                    stream_error = Some(err.to_string());
+                    continue;
+                }
+                if let Some(text) = extract_candidate_text(&v) {
+                    full_text.push_str(&text);
+                    if let Some(cb) = &on_delta {
+                        cb(text);
                     }
                 }
             }
+        }
+
+        if let Some(err) = stream_error {
+            return Err(format!("Antigravity error: {err}"));
+        }
+        if full_text.is_empty() {
+            last_err = "empty response stream from endpoint".to_string();
+            continue;
         }
         return Ok(full_text);
     }
@@ -569,4 +580,53 @@ pub async fn ai_chat(
             let snippet: String = body.chars().take(500).collect();
             format!("unexpected response shape: {snippet}")
         })
+}
+
+pub fn extract_candidate_text(v: &serde_json::Value) -> Option<String> {
+    let candidates = v["candidates"]
+        .as_array()
+        .or_else(|| v["response"]["candidates"].as_array())?;
+    let parts = candidates.first()?.get("content")?.get("parts")?.as_array()?;
+    let mut s = String::new();
+    for p in parts {
+        if let Some(t) = p["text"].as_str() {
+            s.push_str(t);
+        }
+    }
+    if s.is_empty() {
+        None
+    } else {
+        Some(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_extract_candidate_text_direct() {
+        let json = serde_json::json!({
+            "candidates": [{
+                "content": {
+                    "parts": [{"text": "Direct candidate"}]
+                }
+            }]
+        });
+        assert_eq!(extract_candidate_text(&json), Some("Direct candidate".to_string()));
+    }
+
+    #[test]
+    fn test_extract_candidate_text_antigravity_wrapped() {
+        let json = serde_json::json!({
+            "response": {
+                "candidates": [{
+                    "content": {
+                        "parts": [{"text": "Wrapped candidate"}]
+                    }
+                }]
+            }
+        });
+        assert_eq!(extract_candidate_text(&json), Some("Wrapped candidate".to_string()));
+    }
 }
