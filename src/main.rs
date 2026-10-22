@@ -7,7 +7,7 @@ mod state;
 use components::*;
 use dioxus::desktop::{tao::dpi::LogicalSize, Config, WindowBuilder};
 use dioxus::prelude::*;
-use state::{Lesson, Question, Settings, StoredState};
+use state::{Lesson, Settings, StoredState};
 
 const STYLES_CSS: &str = include_str!("../assets/styles.css");
 const KATEX_CSS: &str = include_str!("../assets/vendor/katex.min.css");
@@ -86,62 +86,22 @@ fn do_teach(
         generating.set(false);
         match res {
             Ok(reply) => {
-                let clean = reply
-                    .trim()
-                    .trim_start_matches("```json")
-                    .trim_start_matches("```")
-                    .trim_end_matches("```")
-                    .trim();
-
-                if let Ok(val) = serde_json::from_str::<serde_json::Value>(clean) {
-                    let new_id = format!("gen_{}", chrono_now());
-                    let title = val["title"].as_str().unwrap_or(&topic).to_string();
-                    let summary = val["summary"].as_str().unwrap_or("").to_string();
-                    let body = val["body"].as_str().unwrap_or("").to_string();
-
-                    let mut quiz_vec = Vec::new();
-                    if let Some(q_arr) = val["quiz"].as_array() {
-                        for q_val in q_arr {
-                            let q_text = q_val["q"].as_str().unwrap_or("").to_string();
-                            let mut opts = Vec::new();
-                            if let Some(o_arr) = q_val["options"].as_array() {
-                                for o in o_arr {
-                                    if let Some(s) = o.as_str() {
-                                        opts.push(s.to_string());
-                                    }
-                                }
-                            }
-                            let ans = q_val["answer"].as_u64().unwrap_or(0) as usize;
-                            let exp = q_val["explain"].as_str().unwrap_or("").to_string();
-                            quiz_vec.push(Question {
-                                q: q_text,
-                                options: opts,
-                                answer: ans,
-                                explain: exp,
-                            });
-                        }
+                match state::parse_lesson_response(&reply, &topic) {
+                    Ok(new_lesson) => {
+                        let new_id = new_lesson.id.clone();
+                        lessons.write().push(new_lesson);
+                        current_id.set(Some(new_id));
+                        home_open.set(false);
+                        status_message.set("Lesson generated successfully!".to_string());
                     }
-
-                    let new_lesson = Lesson {
-                        id: new_id.clone(),
-                        title,
-                        summary,
-                        body,
-                        from_topic: Some(topic),
-                        quiz: quiz_vec,
-                        related: val["related"].as_array().cloned(),
-                        created_at: Some(chrono_now()),
-                    };
-
-                    lessons.write().push(new_lesson);
-                    current_id.set(Some(new_id));
-                    home_open.set(false);
-                    status_message.set("Lesson generated successfully!".to_string());
-                } else {
-                    status_message.set("Failed to parse AI response JSON.".to_string());
+                    Err(err) => {
+                        eprintln!("[teach] parse failed: {err}");
+                        status_message.set(format!("Parse error: {err}"));
+                    }
                 }
             }
             Err(e) => {
+                eprintln!("[teach] generation error: {e}");
                 status_message.set(format!("Generation failed: {e}"));
             }
         }
@@ -497,9 +457,4 @@ fn App() -> Element {
     }
 }
 
-fn chrono_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
+

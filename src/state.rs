@@ -129,6 +129,152 @@ pub fn save_state(state: &StoredState) -> Result<(), String> {
     Ok(())
 }
 
+pub fn extract_and_sanitize_json(raw: &str) -> Result<String, String> {
+    let start = raw.find('{').ok_or_else(|| {
+        let snippet: String = raw.chars().take(120).collect();
+        format!("no JSON object '{{' found in AI response: \"{snippet}...\"")
+    })?;
+    let end = raw.rfind('}').ok_or_else(|| {
+        "no closing '}' found in AI response".to_string()
+    })?;
+    if end <= start {
+        return Err("malformed JSON bounds in AI response".to_string());
+    }
+    let slice = &raw[start..=end];
+
+    // Sanitize unescaped control characters inside string literals (e.g. raw newlines in markdown)
+    let mut out = String::with_capacity(slice.len() + 64);
+    let mut in_str = false;
+    let mut escape = false;
+    for c in slice.chars() {
+        if escape {
+            out.push(c);
+            escape = false;
+        } else if c == '\\' {
+            out.push(c);
+            escape = true;
+        } else if c == '"' {
+            in_str = !in_str;
+            out.push(c);
+        } else if in_str {
+            match c {
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                other => out.push(other),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    Ok(out)
+}
+
+fn clean_trailing_commas(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let chars: Vec<char> = s.chars().collect();
+    let len = chars.len();
+    let mut i = 0;
+    while i < len {
+        if chars[i] == ',' {
+            let mut j = i + 1;
+            while j < len && chars[j].is_whitespace() {
+                j += 1;
+            }
+            if j < len && (chars[j] == '}' || chars[j] == ']') {
+                i += 1;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+pub fn parse_lesson_response(raw: &str, fallback_topic: &str) -> Result<Lesson, String> {
+    let sanitized = extract_and_sanitize_json(raw)?;
+
+    let val: serde_json::Value = serde_json::from_str(&sanitized)
+        .or_else(|orig_err| {
+            let trailing_fixed = clean_trailing_commas(&sanitized);
+            serde_json::from_str(&trailing_fixed).map_err(|_| {
+                let snippet: String = raw.chars().take(160).collect();
+                format!("JSON syntax error ({orig_err}). Response snippet: \"{snippet}\"")
+            })
+        })?;
+
+    let title = val["title"]
+        .as_str()
+        .or_else(|| val["name"].as_str())
+        .or_else(|| val["lessonTitle"].as_str())
+        .unwrap_or(fallback_topic)
+        .trim()
+        .to_string();
+
+    let summary = val["summary"]
+        .as_str()
+        .or_else(|| val["desc"].as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+
+    let body = val["body"]
+        .as_str()
+        .or_else(|| val["content"].as_str())
+        .or_else(|| val["markdown"].as_str())
+        .or_else(|| val["lesson"].as_str())
+        .unwrap_or("")
+        .to_string();
+
+    if body.trim().is_empty() {
+        return Err("AI returned a lesson with empty body/content".to_string());
+    }
+
+    let mut quiz_vec = Vec::new();
+    if let Some(q_arr) = val["quiz"].as_array() {
+        for q_val in q_arr {
+            let q_text = q_val["q"].as_str().unwrap_or("").trim().to_string();
+            let mut opts = Vec::new();
+            if let Some(o_arr) = q_val["options"].as_array() {
+                for o in o_arr {
+                    if let Some(s) = o.as_str() {
+                        opts.push(s.trim().to_string());
+                    }
+                }
+            }
+            let ans = q_val["answer"].as_u64().unwrap_or(0) as usize;
+            let exp = q_val["explain"].as_str().unwrap_or("").trim().to_string();
+            if !q_text.is_empty() && !opts.is_empty() {
+                quiz_vec.push(Question {
+                    q: q_text,
+                    options: opts,
+                    answer: ans.min(3),
+                    explain: exp,
+                });
+            }
+        }
+    }
+
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+
+    let new_id = format!("gen_{timestamp}");
+
+    Ok(Lesson {
+        id: new_id,
+        title,
+        summary,
+        body,
+        from_topic: Some(fallback_topic.to_string()),
+        quiz: quiz_vec,
+        related: val["related"].as_array().cloned(),
+        created_at: Some(timestamp),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,5 +293,55 @@ mod tests {
         let deserialized: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(deserialized.provider, "antigravity");
         assert_eq!(deserialized.font, "inter");
+    }
+
+    #[test]
+    fn test_parse_lesson_response_with_preamble_and_fences() {
+        let raw = r##"Here is the lesson on SPI:
+```json
+{
+  "title": "SPI Bus Protocol",
+  "summary": "Serial Peripheral Interface deep dive",
+  "body": "# SPI Bus\n\nFull duplex synchronous bus.",
+  "quiz": [
+    { "q": "What does MOSI stand for?", "options": ["Master Out Slave In", "Memory On State In", "Main Output Single In", "Master Only Serial In"], "answer": 0, "explain": "Master Out Slave In is the transmit line." }
+  ]
+}
+```
+Hope this was helpful!"##;
+        let l = parse_lesson_response(raw, "SPI").expect("should parse successfully");
+        assert_eq!(l.title, "SPI Bus Protocol");
+        assert_eq!(l.quiz.len(), 1);
+        assert_eq!(l.quiz[0].answer, 0);
+    }
+
+    #[test]
+    fn test_parse_lesson_response_with_raw_unescaped_newlines() {
+        let raw = "{\n  \"title\": \"GPIO Blinky\",\n  \"summary\": \"Test\",\n  \"body\": \"# Heading\nLine 1\nLine 2\",\n  \"quiz\": []\n}";
+        let l = parse_lesson_response(raw, "GPIO").expect("should parse unescaped newlines");
+        assert_eq!(l.title, "GPIO Blinky");
+        assert!(l.body.contains("Line 1\nLine 2"));
+    }
+
+    #[test]
+    fn test_parse_lesson_response_with_trailing_commas() {
+        let raw = r##"{
+  "title": "UART Protocol",
+  "summary": "Serial comms",
+  "body": "# UART\nUniversal Async Receiver Transmitter",
+  "quiz": [
+    { "q": "Is UART synchronous?", "options": ["No", "Yes", "Maybe", "Always"], "answer": 0, "explain": "It is asynchronous.", },
+  ],
+}"##;
+        let l = parse_lesson_response(raw, "UART").expect("should parse trailing commas");
+        assert_eq!(l.title, "UART Protocol");
+        assert_eq!(l.quiz.len(), 1);
+    }
+
+    #[test]
+    fn test_parse_lesson_missing_json_reports_error() {
+        let raw = "I am sorry, but I cannot fulfill this request.";
+        let err = parse_lesson_response(raw, "UART").unwrap_err();
+        assert!(err.contains("no JSON object '{' found"));
     }
 }
