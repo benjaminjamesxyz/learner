@@ -26,33 +26,35 @@ pub fn LessonView(
             let eval_script = r#"
                 const body = document.getElementById('lesson-body');
                 if (body) {
-                    if (window.renderMathInElement) {
-                        try {
-                            window.renderMathInElement(body, {
-                                delimiters: [
-                                    { left: "$$", right: "$$", display: true },
-                                    { left: "$", right: "$", display: false },
-                                    { left: "\\(", right: "\\)", display: false },
-                                    { left: "\\[", right: "\\]", display: true }
-                                ],
-                                throwOnError: false
-                            });
-                        } catch (e) {
-                            console.warn('KaTeX error:', e);
+                    setTimeout(() => {
+                        if (window.renderMathInElement) {
+                            try {
+                                window.renderMathInElement(body, {
+                                    delimiters: [
+                                        { left: "$$", right: "$$", display: true },
+                                        { left: "$", right: "$", display: false },
+                                        { left: "\\(", right: "\\)", display: false },
+                                        { left: "\\[", right: "\\]", display: true }
+                                    ],
+                                    throwOnError: false
+                                });
+                            } catch (e) {
+                                console.warn('KaTeX error:', e);
+                            }
                         }
-                    }
-                    if (window.enhanceDiagrams) {
-                        try {
-                            window.enhanceDiagrams(body);
-                        } catch (e) {
-                            console.warn('enhanceDiagrams error:', e);
+                        if (window.enhanceDiagrams) {
+                            try {
+                                window.enhanceDiagrams(body);
+                            } catch (e) {
+                                console.warn('enhanceDiagrams error:', e);
+                            }
                         }
-                    }
-                    if (window.Prism && typeof window.Prism.highlightAllUnder === 'function') {
-                        try {
-                            window.Prism.highlightAllUnder(body);
-                        } catch (e) {}
-                    }
+                        if (window.Prism && typeof window.Prism.highlightAllUnder === 'function') {
+                            try {
+                                window.Prism.highlightAllUnder(body);
+                            } catch (e) {}
+                        }
+                    }, 50);
                 }
             "#;
             let _ = document::eval(eval_script);

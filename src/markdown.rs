@@ -22,8 +22,11 @@ pub fn render_markdown(md: &str) -> String {
         match event {
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang))) => {
                 let l = lang.trim().to_lowercase();
-                if l == "wavedrom" || l == "mermaid" {
-                    in_custom_block = Some(l);
+                if l == "wavedrom" || l == "waveform" || l == "wave" || l == "timing" {
+                    in_custom_block = Some("wavedrom".to_string());
+                    custom_block_text.clear();
+                } else if l == "mermaid" {
+                    in_custom_block = Some("mermaid".to_string());
                     custom_block_text.clear();
                 } else {
                     custom_events.push(Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang))));

@@ -40,6 +40,9 @@ fn scroll_to_bottom() {
                     });
                 } catch (e) {}
             }
+            if (window.enhanceDiagrams) {
+                try { window.enhanceDiagrams(el); } catch (e) {}
+            }
         }
     "#;
     let _ = document::eval(js);

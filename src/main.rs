@@ -152,7 +152,10 @@ fn App() -> Element {
                         if (!window.renderMathInElement) injectScript({KATEX_AUTO_RENDER_JS:?});
                         if (!window.mermaid) injectScript({MERMAID_JS:?});
                         if (!window.WaveDrom) injectScript({WAVEDROM_JS:?});
-                        if (!window.WaveDrom?.ProcessAll) injectScript({WAVEDROM_SKIN_JS:?});
+                        if (!window.WaveSkin) injectScript({WAVEDROM_SKIN_JS:?});
+                        if (window.WaveSkin && !window.WaveSkin.default && window.WaveSkin.dark) {{
+                            window.WaveSkin.default = window.WaveSkin.dark;
+                        }}
                         if (!window.Prism) injectScript({PRISM_JS:?});
                         injectScript({PRISM_C_JS:?});
                         injectScript({PRISM_CPP_JS:?});

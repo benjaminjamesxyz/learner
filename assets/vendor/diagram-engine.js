@@ -10,12 +10,24 @@
 
   function repairWaveDrom(src) {
     let s = (src || "").trim();
-    s = s.replace(/^```(?:wavedrom)?\s*/i, "").replace(/```\s*$/, "").trim();
+    s = s.replace(/^```(?:wavedrom|waveform|wave|timing|json)?\s*/i, "").replace(/```\s*$/, "").trim();
     s = s.replace(/\/\/.*$/gm, "");
     s = s.replace(/\/\*[\s\S]*?\*\//g, "");
     s = s.replace(/'/g, '"');
     s = s.replace(/,\s*([}\]])/g, "$1");
     s = s.replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":');
+
+    let trimmed = s.trim();
+    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+      s = `{"signal": ${trimmed}}`;
+    } else if (!trimmed.includes('"signal"') && !trimmed.includes("signal:")) {
+      if (trimmed.startsWith("{") && !trimmed.endsWith("}")) {
+        s = `{"signal": [${trimmed}]}`;
+      } else if (trimmed.startsWith("{") && (trimmed.includes("},{") || trimmed.includes("},\n") || trimmed.includes("},\r\n"))) {
+        s = `{"signal": [${trimmed}]}`;
+      }
+    }
+
     try {
       return JSON.parse(s);
     } catch {
@@ -274,46 +286,71 @@
       <pre class="dec-code"><code>${escape(rawCode)}</code></pre>
     `;
   }
-
-  let n = 0;
+  let mmdCount = 0;
+  let wdCount = 0;
   async function enhanceDiagrams(container) {
     if (!container) return;
-    const blocks = container.querySelectorAll("pre code.language-mermaid, pre code.language-wavedrom, .language-mermaid pre code, .language-wavedrom pre code");
+
+    // Ensure WaveSkin.default points to WaveSkin.dark
+    if (window.WaveSkin && !window.WaveSkin.default && window.WaveSkin.dark) {
+      window.WaveSkin.default = window.WaveSkin.dark;
+    }
+
+    const blocks = container.querySelectorAll(
+      "pre code.language-mermaid, pre code.language-wavedrom, pre code.language-waveform, pre code.language-wave, pre code.language-timing, " +
+      ".language-mermaid pre code, .language-wavedrom pre code, .language-waveform pre code, .language-wave pre code, .language-timing pre code, " +
+      "pre code.language-json, .language-json pre code"
+    );
     
     for (const code of blocks) {
       const pre = code.closest("pre");
       if (!pre || pre.dataset.rendered === "1") continue;
-      pre.dataset.rendered = "1";
       const src = code.textContent;
 
-      if (code.classList.contains("language-wavedrom") || pre.parentElement?.classList.contains("language-wavedrom")) {
+      const isWdClass = code.classList.contains("language-wavedrom")
+        || code.classList.contains("language-waveform")
+        || code.classList.contains("language-wave")
+        || code.classList.contains("language-timing")
+        || pre.parentElement?.classList.contains("language-wavedrom")
+        || pre.parentElement?.classList.contains("language-waveform");
+      const isJsonSignal = (code.classList.contains("language-json") || pre.parentElement?.classList.contains("language-json"))
+        && (src.includes('"signal"') || src.includes("signal:"));
+      const isWd = isWdClass || isJsonSignal;
+      if (isWd) {
+        if (!window.WaveDrom || !window.WaveSkin) {
+          // Scripts still loading, do not mark as rendered, retry shortly
+          setTimeout(() => enhanceDiagrams(container), 80);
+          return;
+        }
+        pre.dataset.rendered = "1";
         const wrap = document.createElement("div");
         wrap.className = "diagram-wrap wavedrom";
         const stage = document.createElement("div");
         stage.className = "diagram-stage";
         const wid = `wd-${Date.now().toString(36)}-`;
-        stage.id = wid + n;
+        stage.id = wid + wdCount;
         wrap.appendChild(stage);
         pre.replaceWith(wrap);
         try {
           const obj = repairWaveDrom(src);
-          if (window.WaveDrom && typeof window.WaveDrom.RenderWaveForm === "function") {
-            window.WaveDrom.RenderWaveForm(n, obj, wid);
-            stage.querySelectorAll("rect").forEach((r) => {
-              if (parseFloat(r.getAttribute("width") || 0) > 200) r.style.fill = "transparent";
-            });
-            attachDiagramViewer(wrap, stage, obj?.head?.text || "Waveform Diagram");
-          }
+          if (!obj.config) obj.config = {};
+          if (!obj.config.skin && window.WaveSkin?.dark) obj.config.skin = "dark";
+          window.WaveDrom.RenderWaveForm(wdCount, obj, wid);
+          stage.querySelectorAll("rect").forEach((r) => {
+            if (parseFloat(r.getAttribute("width") || 0) > 200) r.style.fill = "transparent";
+          });
+          attachDiagramViewer(wrap, stage, obj?.head?.text || "Timing / Waveform Diagram");
+          wdCount++;
         } catch (e) {
           console.error("wavedrom render failed:", e);
           renderDiagramError(wrap, "wavedrom", src);
         }
-        n++;
         continue;
       }
 
       // Mermaid diagram
       if (window.mermaid) {
+        pre.dataset.rendered = "1";
         const wrap = document.createElement("div");
         wrap.className = "diagram-wrap mermaid";
         const stage = document.createElement("div");
@@ -323,7 +360,7 @@
         let rendered = false;
         const candidates = [repairMermaid(src), src];
         for (const candidate of candidates) {
-          const id = `mmd-${Date.now().toString(36)}-${n++}`;
+          const id = `mmd-${Date.now().toString(36)}-${mmdCount++}`;
           try {
             const res = await window.mermaid.render(id, candidate);
             const svg = typeof res === "string" ? res : res.svg;
