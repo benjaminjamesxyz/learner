@@ -50,6 +50,8 @@ pub fn Sidebar(
         0.0
     };
 
+    let is_home = *home_open.read();
+
     rsx! {
         div {
             id: "sidebar",
@@ -57,12 +59,22 @@ pub fn Sidebar(
                 class: "sidebar-brand",
                 style: "display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 10px; border-bottom: 1px solid var(--border);",
                 div {
-                    style: "display: flex; align-items: center; gap: 8px;",
+                    style: "display: flex; align-items: center; gap: 8px; cursor: pointer;",
+                    title: "Click to go Home",
+                    onclick: move |_| on_home.call(()),
                     span { class: "chip-logo", "⌁" }
                     span { style: "font-weight: 600; font-size: 13.5px; color: var(--fg);", "Embedded Systems" }
                 }
                 div {
                     style: "display: flex; align-items: center; gap: 4px;",
+                    button {
+                        id: "btn-home-icon",
+                        class: if is_home { "ghost active" } else { "ghost" },
+                        style: "padding: 4px 6px; font-size: 13px;",
+                        title: "Home / Explore Topics",
+                        onclick: move |_| on_home.call(()),
+                        "⌂"
+                    }
                     button {
                         class: "ghost",
                         style: "padding: 4px 6px; font-size: 12px;",
@@ -88,19 +100,24 @@ pub fn Sidebar(
             }
 
             div {
-                style: "display: flex; gap: 8px; padding: 10px 10px 6px;",
+                style: "display: flex; gap: 6px; padding: 10px 10px 6px;",
                 button {
-                    id: "btn-new-topic",
-                    style: "flex: 1; margin: 0; padding: 8px 12px; font-size: 13px;",
-                    onclick: move |_| on_new_topic.call(()),
-                    "+ New topic"
-                }
-                button {
-                    class: "ghost",
-                    style: "padding: 8px 10px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border);",
-                    title: "Explore / Home",
+                    id: "btn-home",
+                    class: if is_home { "btn-home active" } else { "btn-home ghost" },
+                    style: if is_home {
+                        "flex: 1; padding: 8px 10px; font-size: 12.5px; font-weight: 600; background: var(--surface-2); border: 1px solid var(--accent); color: var(--accent); border-radius: 6px; cursor: pointer;"
+                    } else {
+                        "flex: 1; padding: 8px 10px; font-size: 12.5px; font-weight: 500; background: var(--surface); border: 1px solid var(--border); color: var(--fg); border-radius: 6px; cursor: pointer;"
+                    },
+                    title: "Home / Explore Topics",
                     onclick: move |_| on_home.call(()),
                     "⌂ Home"
+                }
+                button {
+                    id: "btn-new-topic",
+                    style: "flex: 1; margin: 0; padding: 8px 10px; font-size: 12.5px;",
+                    onclick: move |_| on_new_topic.call(()),
+                    "+ New topic"
                 }
             }
             div {

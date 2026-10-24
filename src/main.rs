@@ -429,6 +429,9 @@ fn App() -> Element {
                         on_delete: handle_delete_current,
                         on_export_markdown: handle_export_markdown,
                         on_export_anki: handle_export_anki,
+                        on_home: move |_| {
+                            home_open.set(true);
+                        },
                         on_select_topic: move |topic: String| {
                             do_teach(topic, generating, status_message, settings, lessons, current_id, home_open, last_generated, active_lesson);
                         },

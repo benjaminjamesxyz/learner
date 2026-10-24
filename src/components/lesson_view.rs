@@ -17,6 +17,8 @@ pub fn LessonView(
     on_export_anki: EventHandler<()>,
     #[props(default)]
     on_select_topic: Option<EventHandler<String>>,
+    #[props(default)]
+    on_home: Option<EventHandler<()>>,
 ) -> Element {
     let rendered_html = render_markdown(&lesson.body);
 
@@ -107,6 +109,15 @@ pub fn LessonView(
                         class: "{complete_btn_class}",
                         onclick: move |_| on_toggle_complete.call(()),
                         "{complete_btn_text}"
+                    }
+                    if let Some(h) = on_home {
+                        button {
+                            id: "btn-home",
+                            class: "ghost",
+                            title: "Return to Home / Explore",
+                            onclick: move |_| h.call(()),
+                            "⌂ Home"
+                        }
                     }
                     button {
                         id: "btn-prev",
