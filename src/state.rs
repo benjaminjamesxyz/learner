@@ -230,6 +230,9 @@ pub fn extract_and_sanitize_json(raw: &str) -> Result<String, String> {
                 '\n' => out.push_str("\\n"),
                 '\r' => out.push_str("\\r"),
                 '\t' => out.push_str("\\t"),
+                other if (other as u32) < 0x20 => {
+                    out.push_str(&format!("\\u{:04x}", other as u32));
+                }
                 other => out.push(other),
             }
         } else {
@@ -239,13 +242,28 @@ pub fn extract_and_sanitize_json(raw: &str) -> Result<String, String> {
     Ok(out)
 }
 
-fn clean_trailing_commas(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
+pub fn clean_trailing_commas(s: &str) -> String {
     let chars: Vec<char> = s.chars().collect();
     let len = chars.len();
+    let mut out = String::with_capacity(s.len());
+    let mut in_str = false;
+    let mut escape = false;
     let mut i = 0;
     while i < len {
-        if chars[i] == ',' {
+        let c = chars[i];
+        if in_str {
+            if escape {
+                escape = false;
+            } else if c == '\\' {
+                escape = true;
+            } else if c == '"' {
+                in_str = false;
+            }
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        if c == ',' {
             let mut j = i + 1;
             while j < len && chars[j].is_whitespace() {
                 j += 1;
@@ -255,7 +273,10 @@ fn clean_trailing_commas(s: &str) -> String {
                 continue;
             }
         }
-        out.push(chars[i]);
+        if c == '"' {
+            in_str = true;
+        }
+        out.push(c);
         i += 1;
     }
     out
@@ -467,6 +488,34 @@ fn extract_body_fallback(s: &str) -> Option<String> {
     None
 }
 
+fn split_json_array_items(s: &str) -> Vec<String> {
+    let mut items = Vec::new();
+    let mut cur = String::new();
+    let mut in_str = false;
+    let mut escape = false;
+    for c in s.chars() {
+        if escape {
+            cur.push(c);
+            escape = false;
+        } else if c == '\\' && in_str {
+            cur.push(c);
+            escape = true;
+        } else if c == '"' {
+            in_str = !in_str;
+            cur.push(c);
+        } else if c == ',' && !in_str {
+            items.push(cur.trim().to_string());
+            cur = String::new();
+        } else {
+            cur.push(c);
+        }
+    }
+    if !cur.trim().is_empty() {
+        items.push(cur.trim().to_string());
+    }
+    items
+}
+
 fn extract_quiz_fallback(s: &str) -> Vec<Question> {
     let mut questions = Vec::new();
     let mut search_from = 0;
@@ -486,7 +535,7 @@ fn extract_quiz_fallback(s: &str) -> Vec<Question> {
             if let Some(bracket_start) = after_opt.find('[') {
                 if let Some(bracket_end) = after_opt.find(']') {
                     let opt_slice = &after_opt[bracket_start + 1..bracket_end];
-                    for part in opt_slice.split(',') {
+                    for part in split_json_array_items(opt_slice) {
                         let clean = part.trim().trim_matches('"').trim();
                         if !clean.is_empty() {
                             opts.push(unescape_json_string(clean));
@@ -558,7 +607,7 @@ fn extract_related_fallback(s: &str) -> Option<Vec<serde_json::Value>> {
     if list.is_empty() { None } else { Some(list) }
 }
 
-fn extract_lesson_fallback(raw: &str, fallback_topic: &str) -> Option<Lesson> {
+pub fn extract_lesson_fallback(raw: &str, fallback_topic: &str) -> Option<Lesson> {
     let title = extract_quoted_key(raw, "title")
         .or_else(|| extract_quoted_key(raw, "name"))
         .unwrap_or_else(|| fallback_topic.to_string());
@@ -568,7 +617,7 @@ fn extract_lesson_fallback(raw: &str, fallback_topic: &str) -> Option<Lesson> {
         .unwrap_or_default();
 
     let body = extract_body_fallback(raw)?;
-    if body.trim().len() < 50 {
+    if body.trim().len() < 20 {
         return None;
     }
 
@@ -737,5 +786,44 @@ Hope this was helpful!"##;
         let l = parse_lesson_response(raw, "NVIC").expect("should extract raw markdown lesson");
         assert_eq!(l.title, "Interrupt Controller Architecture");
         assert!(l.body.contains("NVIC_EnableIRQ"));
+    }
+
+    #[test]
+    fn test_quiz_options_with_commas_not_split() {
+        let raw = r#"{
+  "title": "Protocols",
+  "summary": "Bus summary",
+  "body": "Short but sufficient body.",
+  "quiz": [
+    { "q": "Which buses?", "options": ["SPI, I2C, and UART", "CAN, LIN", "Only USB", "None"], "answer": 0, "explain": "First." }
+  ]
+}"#;
+        let l = parse_lesson_response(raw, "Protocols").expect("should parse");
+        assert_eq!(l.quiz[0].options[0], "SPI, I2C, and UART");
+        assert_eq!(l.quiz[0].options[1], "CAN, LIN");
+    }
+
+    #[test]
+    fn test_clean_trailing_commas_preserves_string_literals() {
+        let s = r#"{"code": "foo(1, 2, );", "a": 1,}"#;
+        let out = clean_trailing_commas(s);
+        assert!(out.contains("foo(1, 2, );"));
+        let v: serde_json::Value = serde_json::from_str(&out).expect("literal commas kept, trailing comma removed");
+        assert_eq!(v["a"], 1);
+    }
+
+    #[test]
+    fn test_control_characters_escaped_in_json_strings() {
+        let raw = "{\n  \"title\": \"Bell\",\n  \"summary\": \"T\",\n  \"body\": \"line\u{7}bell\u{c}ff\",\n  \"quiz\": []\n}";
+        let sanitized = extract_and_sanitize_json(raw).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&sanitized).expect("control chars escaped");
+        assert_eq!(v["body"], "line\u{7}bell\u{c}ff");
+    }
+
+    #[test]
+    fn test_concise_lesson_body_survives_fallback() {
+        let raw = r##"{"title": "Tiny", "summary": "s", "body": "# T\nA concise lesson body.", "quiz": []}"##;
+        let l = extract_lesson_fallback(raw, "Tiny").expect("body under 50 chars but >= 20 should survive");
+        assert_eq!(l.title, "Tiny");
     }
 }

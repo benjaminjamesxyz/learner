@@ -58,6 +58,60 @@ pub const PRESETS: &[Preset] = &[
         snippet: "I2C1->CR1 |= I2C_CR1_PE;  // Enable I2C peripheral",
     },
 ];
+pub fn format_hex(val: u32) -> String {
+    format!("0x{:08X}", val)
+}
+
+pub fn format_dec(val: u32) -> String {
+    format!("{}", val)
+}
+
+pub fn format_bin(val: u32) -> String {
+    format!(
+        "0b{:08b}_{:08b}_{:08b}_{:08b}",
+        (val >> 24) & 0xFF,
+        (val >> 16) & 0xFF,
+        (val >> 8) & 0xFF,
+        val & 0xFF
+    )
+}
+
+pub fn parse_hex_input(raw: &str) -> Option<u32> {
+    let clean = raw.trim().trim_start_matches("0x").trim_start_matches("0X");
+    u32::from_str_radix(clean, 16).ok()
+}
+
+pub fn apply_bit_op(mut current: u32, op: &str, bit: usize) -> (u32, String) {
+    let bit = bit.min(31);
+    match op {
+        "set" => {
+            current |= 1u32 << bit;
+            let snippet = format!("REG |= (1u << {});  // Set bit {} HIGH", bit, bit);
+            (current, snippet)
+        }
+        "clear" => {
+            current &= !(1u32 << bit);
+            let snippet = format!("REG &= ~(1u << {});  // Clear bit {} LOW", bit, bit);
+            (current, snippet)
+        }
+        "toggle" => {
+            current ^= 1u32 << bit;
+            let snippet = format!("REG ^= (1u << {});  // Invert bit {}", bit, bit);
+            (current, snippet)
+        }
+        "test" => {
+            let is_set = (current & (1u32 << bit)) != 0;
+            let state_str = if is_set { "1 (HIGH)" } else { "0 (LOW)" };
+            let snippet = format!(
+                "if (REG & (1u << {})) {{\n    /* Bit {} is currently {} */\n}}",
+                bit, bit, state_str
+            );
+            (current, snippet)
+        }
+        _ => (current, String::new()),
+    }
+}
+
 fn close_dialog(mut open: Signal<bool>, on_close: Option<EventHandler<()>>) {
     open.set(false);
     if let Some(h) = &on_close {
@@ -84,15 +138,9 @@ pub fn Bitfield(
     }
 
     let val = *reg_value.read();
-    let hex_display = format!("0x{:08X}", val);
-    let dec_display = format!("{}", val);
-    let bin_display = format!(
-        "0b{:08b}_{:08b}_{:08b}_{:08b}",
-        (val >> 24) & 0xFF,
-        (val >> 16) & 0xFF,
-        (val >> 8) & 0xFF,
-        val & 0xFF
-    );
+    let hex_display = format_hex(val);
+    let dec_display = format_dec(val);
+    let bin_display = format_bin(val);
 
 
     let copy_snippet = move |_| {
@@ -191,8 +239,7 @@ pub fn Bitfield(
                             oninput: move |e| {
                                 let raw = e.value();
                                 hex_input.set(raw.clone());
-                                let clean = raw.trim().trim_start_matches("0x").trim_start_matches("0X");
-                                if let Ok(parsed) = u32::from_str_radix(clean, 16) {
+                                if let Some(parsed) = parse_hex_input(&raw) {
                                     reg_value.set(parsed);
                                     c_snippet.set(format!("REG = 0x{:08X}u;  // Direct hex assignment", parsed));
                                 }
@@ -284,33 +331,13 @@ pub fn Bitfield(
                             onclick: move |_| {
                                 let bit = *op_bit.read();
                                 let op = op_type.read().clone();
-                                let mut current = *reg_value.read();
-                                match op.as_str() {
-                                    "set" => {
-                                        current |= 1u32 << bit;
-                                        reg_value.set(current);
-                                        hex_input.set(format!("0x{:08X}", current));
-                                        c_snippet.set(format!("REG |= (1u << {});  // Set bit {} HIGH", bit, bit));
-                                    }
-                                    "clear" => {
-                                        current &= !(1u32 << bit);
-                                        reg_value.set(current);
-                                        hex_input.set(format!("0x{:08X}", current));
-                                        c_snippet.set(format!("REG &= ~(1u << {});  // Clear bit {} LOW", bit, bit));
-                                    }
-                                    "toggle" => {
-                                        current ^= 1u32 << bit;
-                                        reg_value.set(current);
-                                        hex_input.set(format!("0x{:08X}", current));
-                                        c_snippet.set(format!("REG ^= (1u << {});  // Invert bit {}", bit, bit));
-                                    }
-                                    "test" => {
-                                        let is_set = (current & (1u32 << bit)) != 0;
-                                        let state_str = if is_set { "1 (HIGH)" } else { "0 (LOW)" };
-                                        c_snippet.set(format!("if (REG & (1u << {})) {{\n    /* Bit {} is currently {} */\n}}", bit, bit, state_str));
-                                    }
-                                    _ => {}
+                                let current = *reg_value.read();
+                                let (new_val, snippet) = apply_bit_op(current, &op, bit);
+                                if op != "test" {
+                                    reg_value.set(new_val);
+                                    hex_input.set(format_hex(new_val));
                                 }
+                                c_snippet.set(snippet);
                             },
                             "Execute"
                         }
@@ -344,7 +371,7 @@ pub fn Bitfield(
                             onclick: move |_| {
                                 let inv = !*reg_value.read();
                                 reg_value.set(inv);
-                                hex_input.set(format!("0x{:08X}", inv));
+                                hex_input.set(format_hex(inv));
                                 c_snippet.set("REG = ~REG;  // Bitwise NOT all 32 bits".to_string());
                             },
                             "Invert (~REG)"
@@ -396,12 +423,125 @@ mod tests {
     }
 
     #[test]
-    fn test_bit_ops() {
+    fn test_readout_formatting_zero() {
+        assert_eq!(format_hex(0), "0x00000000");
+        assert_eq!(format_dec(0), "0");
+        assert_eq!(format_bin(0), "0b00000000_00000000_00000000_00000000");
+    }
+
+    #[test]
+    fn test_readout_formatting_max() {
+        assert_eq!(format_hex(0xFFFFFFFF), "0xFFFFFFFF");
+        assert_eq!(format_dec(0xFFFFFFFF), "4294967295");
+        assert_eq!(format_bin(0xFFFFFFFF), "0b11111111_11111111_11111111_11111111");
+    }
+
+    #[test]
+    fn test_readout_formatting_msb_bit31() {
+        let msb = 1u32 << 31;
+        assert_eq!(msb, 0x80000000);
+        assert_eq!(format_hex(msb), "0x80000000");
+        assert_eq!(format_dec(msb), "2147483648"); // Unsigned, positive
+        assert_eq!(format_bin(msb), "0b10000000_00000000_00000000_00000000");
+    }
+
+    #[test]
+    fn test_toggle_each_bit_0_to_31() {
+        for bit in 0..=31 {
+            let initial = 0u32;
+            let toggled = initial ^ (1u32 << bit);
+            assert_eq!(toggled, 1u32 << bit, "Bit {} failed to set upon toggle", bit);
+            assert_eq!((toggled >> bit) & 1, 1, "Bit {} should be 1", bit);
+            // Toggling again returns to zero
+            let back = toggled ^ (1u32 << bit);
+            assert_eq!(back, 0, "Bit {} failed to clear upon second toggle", bit);
+        }
+    }
+
+    #[test]
+    fn test_toggle_all_32_bits_accumulation() {
         let mut reg = 0u32;
-        reg |= 1u32 << 5;
-        assert_eq!(reg, 32);
-        reg ^= 1u32 << 5;
-        assert_eq!(reg, 0);
+        for bit in 0..=31 {
+            reg ^= 1u32 << bit;
+        }
+        assert_eq!(reg, 0xFFFFFFFF, "All 32 bits set should equal 0xFFFFFFFF");
+        assert_eq!(format_hex(reg), "0xFFFFFFFF");
+        assert_eq!(format_bin(reg), "0b11111111_11111111_11111111_11111111");
+
+        for bit in (0..=31).rev() {
+            reg ^= 1u32 << bit;
+        }
+        assert_eq!(reg, 0, "Clearing all 32 bits should equal 0");
+    }
+
+    #[test]
+    fn test_bitwise_operations_accuracy() {
+        // Set bit 5
+        let (val, snippet) = apply_bit_op(0, "set", 5);
+        assert_eq!(val, 32);
+        assert_eq!(snippet, "REG |= (1u << 5);  // Set bit 5 HIGH");
+
+        // Set bit 31 (MSB)
+        let (val31, snippet31) = apply_bit_op(0, "set", 31);
+        assert_eq!(val31, 0x80000000);
+        assert_eq!(snippet31, "REG |= (1u << 31);  // Set bit 31 HIGH");
+
+        // Clear bit 5
+        let (val_clear, snippet_clear) = apply_bit_op(0xFFFFFFFF, "clear", 5);
+        assert_eq!(val_clear, 0xFFFFFFFF ^ (1 << 5));
+        assert_eq!(snippet_clear, "REG &= ~(1u << 5);  // Clear bit 5 LOW");
+
+        // Clear bit 31
+        let (val_clear31, snippet_clear31) = apply_bit_op(0xFFFFFFFF, "clear", 31);
+        assert_eq!(val_clear31, 0x7FFFFFFF);
+        assert_eq!(snippet_clear31, "REG &= ~(1u << 31);  // Clear bit 31 LOW");
+
+        // Toggle bit 12
+        let (val_tog, snippet_tog) = apply_bit_op(0, "toggle", 12);
+        assert_eq!(val_tog, 1 << 12);
+        assert_eq!(snippet_tog, "REG ^= (1u << 12);  // Invert bit 12");
+
+        // Test bit 31 when set
+        let (val_test, snippet_test) = apply_bit_op(0x80000000, "test", 31);
+        assert_eq!(val_test, 0x80000000);
+        assert!(snippet_test.contains("/* Bit 31 is currently 1 (HIGH) */"));
+
+        // Test bit 31 when clear
+        let (_, snippet_test_low) = apply_bit_op(0, "test", 31);
+        assert!(snippet_test_low.contains("/* Bit 31 is currently 0 (LOW) */"));
+    }
+
+    #[test]
+    fn test_hex_input_parsing_edge_cases() {
+        assert_eq!(parse_hex_input("0x0"), Some(0));
+        assert_eq!(parse_hex_input("0x1234"), Some(0x1234));
+        assert_eq!(parse_hex_input("0XABCD"), Some(0xABCD));
+        assert_eq!(parse_hex_input("0xDEADBEEF"), Some(0xDEADBEEF));
+        assert_eq!(parse_hex_input("0xFFFFFFFF"), Some(0xFFFFFFFF));
+        assert_eq!(parse_hex_input("  0x44444444  "), Some(0x44444444));
+        assert_eq!(parse_hex_input("1A2B"), Some(0x1A2B));
+
+        // Invalid hex
+        assert_eq!(parse_hex_input(""), None);
+        assert_eq!(parse_hex_input("0x"), None);
+        assert_eq!(parse_hex_input("0xG123"), None);
+        assert_eq!(parse_hex_input("0x100000000"), None); // Overflow 32 bits
+    }
+
+    #[test]
+    fn test_presets_validity_and_hardware_accuracy() {
+        assert_eq!(PRESETS.len(), 8);
+        for p in PRESETS {
+            assert!(!p.name.is_empty());
+            assert!(!p.desc.is_empty());
+            assert!(!p.snippet.is_empty());
+        }
+        // STM32 GPIOx_CRL Reset Value is 0x44444444
+        assert_eq!(PRESETS[1].value, 0x44444444);
+        // Blinky LED is Pin 5
+        assert_eq!(PRESETS[2].value, 0x00000020);
+        // SPI1 CR1
+        assert_eq!(PRESETS[6].value, 0x00000354);
     }
 }
 

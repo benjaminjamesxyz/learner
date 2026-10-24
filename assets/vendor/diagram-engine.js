@@ -188,15 +188,69 @@
         body.classList.remove("panning");
       }
     };
-
     window.addEventListener("mousemove", onModalMove);
     window.addEventListener("mouseup", onModalUp);
+
+    const onModalTouchStart = (e) => {
+      if (e.touches.length === 1) {
+        mPanning = true;
+        mStartX = e.touches[0].clientX - mPanX;
+        mStartY = e.touches[0].clientY - mPanY;
+        body.classList.add("panning");
+      } else if (e.touches.length === 2) {
+        mPanning = false;
+        mTouchStartDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+      }
+    };
+
+    const onModalTouchMove = (e) => {
+      if (e.touches.length === 1 && mPanning) {
+        mPanX = e.touches[0].clientX - mStartX;
+        mPanY = e.touches[0].clientY - mStartY;
+        mUpdate();
+        if (e.cancelable) e.preventDefault();
+      } else if (e.touches.length === 2 && mTouchStartDist > 0) {
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        const factor = dist / mTouchStartDist;
+        mScale = Math.min(Math.max(mScale * factor, 0.4), 6.0);
+        mTouchStartDist = dist;
+        mUpdate();
+        if (e.cancelable) e.preventDefault();
+      }
+    };
+
+    const onModalTouchEnd = () => {
+      mPanning = false;
+      mTouchStartDist = 0;
+      body.classList.remove("panning");
+    };
+
+    let mTouchStartDist = 0;
+    body.addEventListener("touchstart", onModalTouchStart, { passive: true });
+    body.addEventListener("touchmove", onModalTouchMove, { passive: false });
+    body.addEventListener("touchend", onModalTouchEnd);
+
+    const cleanupModalListeners = () => {
+      window.removeEventListener("mousemove", onModalMove);
+      window.removeEventListener("mouseup", onModalUp);
+      // dm-body persists across modal opens; remove touch handlers to avoid accumulation
+      body.removeEventListener("touchstart", onModalTouchStart);
+      body.removeEventListener("touchmove", onModalTouchMove);
+      body.removeEventListener("touchend", onModalTouchEnd);
+    };
+
+    modal.addEventListener("close", cleanupModalListeners, { once: true });
 
     const closeBtn = document.getElementById("btn-close-dm");
     if (closeBtn) {
       closeBtn.onclick = () => {
-        window.removeEventListener("mousemove", onModalMove);
-        window.removeEventListener("mouseup", onModalUp);
+        cleanupModalListeners();
         modal.close();
       };
     }
@@ -261,6 +315,9 @@
       startX = e.clientX - panX;
       startY = e.clientY - panY;
       stage.classList.add("panning");
+      // Register drag listeners only while panning: avoids one permanent window pair per rendered diagram
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
       e.preventDefault();
     });
 
@@ -272,14 +329,56 @@
     };
 
     const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
       if (isPanning) {
         isPanning = false;
         stage.classList.remove("panning");
       }
     };
 
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    let touchStartDist = 0;
+    stage.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 1) {
+        if (scale > 1.05 || panX !== 0 || panY !== 0) {
+          isPanning = true;
+          startX = e.touches[0].clientX - panX;
+          startY = e.touches[0].clientY - panY;
+          stage.classList.add("panning");
+        }
+      } else if (e.touches.length === 2) {
+        isPanning = false;
+        touchStartDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+      }
+    }, { passive: true });
+
+    stage.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 1 && isPanning) {
+        panX = e.touches[0].clientX - startX;
+        panY = e.touches[0].clientY - startY;
+        updateTransform();
+        if (e.cancelable) e.preventDefault();
+      } else if (e.touches.length === 2 && touchStartDist > 0) {
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        const factor = dist / touchStartDist;
+        scale = Math.min(Math.max(scale * factor, 0.4), 4.5);
+        touchStartDist = dist;
+        updateTransform();
+        if (e.cancelable) e.preventDefault();
+      }
+    }, { passive: false });
+
+    stage.addEventListener("touchend", () => {
+      isPanning = false;
+      touchStartDist = 0;
+      stage.classList.remove("panning");
+    });
 
     stage.addEventListener("dblclick", () => {
       scale = 1.0;

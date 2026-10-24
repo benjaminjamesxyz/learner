@@ -7,24 +7,33 @@ use std::fs;
 use std::path::PathBuf;
 
 pub fn db_path() -> PathBuf {
+    if let Ok(override_path) = std::env::var("EMBEDDED_LEARNER_DB_PATH") {
+        if !override_path.trim().is_empty() {
+            return PathBuf::from(override_path.trim());
+        }
+    }
     crate::state::app_data_dir().join("embedded_learner.db")
 }
 
-pub fn open_connection() -> Result<Connection, String> {
-    let path = db_path();
+pub fn open_connection_at(path: &std::path::Path) -> Result<Connection, String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let conn = Connection::open(&path).map_err(|e| format!("failed to open sqlite db: {e}"))?;
+    let conn = Connection::open(path).map_err(|e| format!("failed to open sqlite db: {e}"))?;
     // Enable Write-Ahead Logging (WAL) for concurrent read performance and fast disk writes
     conn.pragma_update(None, "journal_mode", "WAL").map_err(|e| e.to_string())?;
     conn.pragma_update(None, "synchronous", "NORMAL").map_err(|e| e.to_string())?;
+    conn.pragma_update(None, "cache_size", -8192i32).map_err(|e| e.to_string())?; // 8MB page cache
+    conn.pragma_update(None, "mmap_size", 268435456i64).map_err(|e| e.to_string())?; // 256MB mmap
     conn.busy_timeout(std::time::Duration::from_millis(1000)).map_err(|e| e.to_string())?;
     Ok(conn)
 }
 
-pub fn init_db() -> Result<(), String> {
-    let conn = open_connection()?;
+pub fn open_connection() -> Result<Connection, String> {
+    open_connection_at(&db_path())
+}
+
+pub fn init_schema_only(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         r#"
         CREATE TABLE IF NOT EXISTS lessons (
@@ -54,14 +63,23 @@ pub fn init_db() -> Result<(), String> {
             value TEXT
         );
         "#
-    ).map_err(|e| format!("failed to init schema: {e}"))?;
+    ).map_err(|e| format!("failed to init schema: {e}"))
+}
+
+pub fn init_db_conn(conn: &Connection) -> Result<(), String> {
+    init_schema_only(conn)?;
 
     // Auto-migrate from state.json if database is currently empty
     let count: i64 = conn.query_row("SELECT COUNT(*) FROM lessons", [], |r| r.get(0)).unwrap_or(0);
     if count == 0 {
-        migrate_or_seed(&conn)?;
+        migrate_or_seed(conn)?;
     }
     Ok(())
+}
+
+pub fn init_db() -> Result<(), String> {
+    let conn = open_connection()?;
+    init_db_conn(&conn)
 }
 
 fn migrate_or_seed(conn: &Connection) -> Result<(), String> {
@@ -103,10 +121,11 @@ fn migrate_or_seed(conn: &Connection) -> Result<(), String> {
 fn insert_lesson_tx(tx: &Connection, l: &Lesson) -> Result<(), String> {
     let quiz_json = serde_json::to_string(&l.quiz).unwrap_or_default();
     let related_json = l.related.as_ref().map(|r| serde_json::to_string(r).unwrap_or_default()).unwrap_or_default();
-    tx.execute(
+    tx.prepare_cached(
         "INSERT OR REPLACE INTO lessons (id, title, summary, body, quiz_json, related_json, from_topic, created_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        params![
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    ).map_err(|e| e.to_string())?
+        .execute(params![
             l.id,
             l.title,
             l.summary,
@@ -120,14 +139,17 @@ fn insert_lesson_tx(tx: &Connection, l: &Lesson) -> Result<(), String> {
     Ok(())
 }
 
-pub fn save_lesson(l: &Lesson) -> Result<(), String> {
-    let conn = open_connection()?;
-    insert_lesson_tx(&conn, l)
+pub fn save_lesson_conn(conn: &Connection, l: &Lesson) -> Result<(), String> {
+    insert_lesson_tx(conn, l)
 }
 
-pub fn get_lesson_metas() -> Result<Vec<LessonMeta>, String> {
+pub fn save_lesson(l: &Lesson) -> Result<(), String> {
     let conn = open_connection()?;
-    let mut stmt = conn.prepare("SELECT id, title, summary, from_topic, created_at FROM lessons ORDER BY created_at ASC")
+    save_lesson_conn(&conn, l)
+}
+
+pub fn get_lesson_metas_conn(conn: &Connection) -> Result<Vec<LessonMeta>, String> {
+    let mut stmt = conn.prepare_cached("SELECT id, title, summary, from_topic, created_at FROM lessons ORDER BY created_at ASC")
         .map_err(|e| e.to_string())?;
     let rows = stmt.query_map([], |row| {
         Ok(LessonMeta {
@@ -148,10 +170,19 @@ pub fn get_lesson_metas() -> Result<Vec<LessonMeta>, String> {
     Ok(out)
 }
 
-pub fn get_lesson(id: &str) -> Option<Lesson> {
-    let conn = open_connection().ok()?;
-    conn.query_row(
-        "SELECT id, title, summary, body, quiz_json, related_json, from_topic, created_at FROM lessons WHERE id = ?",
+pub fn get_lesson_metas() -> Result<Vec<LessonMeta>, String> {
+    let conn = open_connection()?;
+    get_lesson_metas_conn(&conn)
+}
+
+pub fn get_lesson_conn(conn: &Connection, id: &str) -> Option<Lesson> {
+    let mut stmt = match conn.prepare_cached(
+        "SELECT id, title, summary, body, quiz_json, related_json, from_topic, created_at FROM lessons WHERE id = ?"
+    ) {
+        Ok(s) => s,
+        Err(_) => return None,
+    };
+    stmt.query_row(
         params![id],
         |row| {
             let q_str: String = row.get(4).unwrap_or_default();
@@ -172,28 +203,38 @@ pub fn get_lesson(id: &str) -> Option<Lesson> {
     ).ok()
 }
 
-pub fn delete_lesson(id: &str) -> Result<(), String> {
-    let conn = open_connection()?;
+pub fn get_lesson(id: &str) -> Option<Lesson> {
+    let conn = open_connection().ok()?;
+    get_lesson_conn(&conn, id)
+}
+
+pub fn delete_lesson_conn(conn: &Connection, id: &str) -> Result<(), String> {
     conn.execute("DELETE FROM lessons WHERE id = ?", params![id]).map_err(|e| e.to_string())?;
     conn.execute("DELETE FROM progress WHERE lesson_id = ?", params![id]).map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM app_state WHERE key = 'current_id' AND value = ?", params![id]).map_err(|e| e.to_string())?;
     Ok(())
 }
 
-pub fn delete_all_lessons() -> Result<(), String> {
+pub fn delete_lesson(id: &str) -> Result<(), String> {
     let conn = open_connection()?;
+    delete_lesson_conn(&conn, id)
+}
+
+pub fn delete_all_lessons_conn(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         "DELETE FROM lessons; DELETE FROM progress; DELETE FROM app_state WHERE key = 'current_id';"
     ).map_err(|e| e.to_string())?;
     Ok(())
 }
 
-pub fn get_completed() -> Vec<String> {
+pub fn delete_all_lessons() -> Result<(), String> {
+    let conn = open_connection()?;
+    delete_all_lessons_conn(&conn)
+}
+
+pub fn get_completed_conn(conn: &Connection) -> Vec<String> {
     let mut out = Vec::new();
-    let conn = match open_connection() {
-        Ok(c) => c,
-        Err(_) => return out,
-    };
-    let mut stmt = match conn.prepare("SELECT lesson_id FROM progress") {
+    let mut stmt = match conn.prepare_cached("SELECT lesson_id FROM progress") {
         Ok(s) => s,
         Err(_) => return out,
     };
@@ -211,16 +252,46 @@ pub fn get_completed() -> Vec<String> {
     out
 }
 
+pub fn get_completed() -> Vec<String> {
+    match open_connection() {
+        Ok(c) => get_completed_conn(&c),
+        Err(_) => Vec::new(),
+    }
+}
+
+pub fn toggle_completed_conn(conn: &Connection, id: &str) -> Result<bool, String> {
+    // BEGIN IMMEDIATE acquires the write lock before the read, preventing a
+    // two-connection race where both read "not completed" and both insert.
+    conn.execute_batch("BEGIN IMMEDIATE").map_err(|e| e.to_string())?;
+    let result = (|| -> Result<bool, String> {
+        let exists: i64 = conn.query_row("SELECT COUNT(*) FROM progress WHERE lesson_id = ?", params![id], |r| r.get(0)).unwrap_or(0);
+        if exists > 0 {
+            conn.execute("DELETE FROM progress WHERE lesson_id = ?", params![id]).map_err(|e| e.to_string())?;
+            Ok(false)
+        } else {
+            conn.execute("INSERT OR IGNORE INTO progress (lesson_id) VALUES (?)", params![id]).map_err(|e| e.to_string())?;
+            Ok(true)
+        }
+    })();
+    match result {
+        Ok(v) => { conn.execute_batch("COMMIT").map_err(|e| e.to_string())?; Ok(v) }
+        Err(e) => { let _ = conn.execute_batch("ROLLBACK"); Err(e) }
+    }
+}
+
 pub fn toggle_completed(id: &str) -> Result<bool, String> {
     let conn = open_connection()?;
-    let exists: i64 = conn.query_row("SELECT COUNT(*) FROM progress WHERE lesson_id = ?", params![id], |r| r.get(0)).unwrap_or(0);
-    if exists > 0 {
-        conn.execute("DELETE FROM progress WHERE lesson_id = ?", params![id]).map_err(|e| e.to_string())?;
-        Ok(false)
-    } else {
-        conn.execute("INSERT OR IGNORE INTO progress (lesson_id) VALUES (?)", params![id]).map_err(|e| e.to_string())?;
-        Ok(true)
-    }
+    toggle_completed_conn(&conn, id)
+}
+
+pub fn clear_progress_conn(conn: &Connection) -> Result<(), String> {
+    conn.execute("DELETE FROM progress", []).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn clear_progress() -> Result<(), String> {
+    let conn = open_connection()?;
+    clear_progress_conn(&conn)
 }
 
 pub fn get_current_id() -> Option<String> {
@@ -250,19 +321,22 @@ pub fn save_settings(s: &Settings) -> Result<(), String> {
     save_settings_tx(&conn, s)
 }
 
-pub fn get_settings() -> Settings {
-    let conn = match open_connection() {
-        Ok(c) => c,
-        Err(_) => return Settings::default(),
-    };
+pub fn get_settings_conn(conn: &Connection) -> Settings {
     conn.query_row("SELECT value FROM settings WHERE key = 'global'", [], |r| {
         let v: String = r.get(0)?;
         Ok(serde_json::from_str(&v).unwrap_or_default())
     }).unwrap_or_default()
 }
 
-pub fn export_all_json() -> Result<String, String> {
-    let conn = open_connection()?;
+pub fn get_settings() -> Settings {
+    let conn = match open_connection() {
+        Ok(c) => c,
+        Err(_) => return Settings::default(),
+    };
+    get_settings_conn(&conn)
+}
+
+pub fn export_all_json_conn(conn: &Connection) -> Result<String, String> {
     let mut stmt = conn.prepare("SELECT id, title, summary, body, quiz_json, related_json, from_topic, created_at FROM lessons ORDER BY created_at ASC")
         .map_err(|e| e.to_string())?;
     let rows = stmt.query_map([], |row| {
@@ -291,6 +365,11 @@ pub fn export_all_json() -> Result<String, String> {
     serde_json::to_string_pretty(&lessons).map_err(|e| e.to_string())
 }
 
+pub fn export_all_json() -> Result<String, String> {
+    let conn = open_connection()?;
+    export_all_json_conn(&conn)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -303,5 +382,580 @@ mod tests {
         let first = get_lesson(&metas[0].id);
         assert!(first.is_some());
         assert!(!first.unwrap().body.is_empty());
+    }
+
+    #[test]
+    fn test_sqlite_wal_mode_and_concurrency() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "embedded_learner_wal_{}",
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let db_file = temp_dir.join("concurrency.db");
+
+        let conn = open_connection_at(&db_file).expect("should open connection in WAL mode");
+        let journal_mode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+        assert_eq!(journal_mode.to_lowercase(), "wal", "journal_mode should be WAL");
+
+        init_schema_only(&conn).expect("schema init");
+        drop(conn);
+
+        let num_writers = 4;
+        let lessons_per_writer = 25;
+        let num_readers = 8;
+        let reads_per_reader = 30;
+
+        let total_threads = num_writers + num_readers;
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(total_threads));
+        let mut handles = Vec::new();
+
+        // Spawn writers
+        for w in 0..num_writers {
+            let b = barrier.clone();
+            let db_p = db_file.clone();
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                let conn = open_connection_at(&db_p).expect("writer conn");
+                for i in 0..lessons_per_writer {
+                    let id = format!("writer_{w}_lesson_{i}");
+                    let lesson = Lesson {
+                        id: id.clone(),
+                        title: format!("Concurrent Title {w}-{i}"),
+                        summary: format!("Summary {w}-{i}"),
+                        body: format!("# Body for {w}-{i}\nContent line."),
+                        from_topic: Some("Concurrency".to_string()),
+                        quiz: vec![],
+                        related: None,
+                        created_at: Some(1700000000 + (w * 100 + i) as i64),
+                    };
+                    save_lesson_conn(&conn, &lesson).expect("writer save");
+                    if i % 2 == 0 {
+                        let _ = toggle_completed_conn(&conn, &id);
+                    }
+                }
+            }));
+        }
+
+        // Spawn readers
+        for _ in 0..num_readers {
+            let b = barrier.clone();
+            let db_p = db_file.clone();
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                let conn = open_connection_at(&db_p).expect("reader conn");
+                for _ in 0..reads_per_reader {
+                    let metas = get_lesson_metas_conn(&conn).expect("reader metas");
+                    let _ = get_completed_conn(&conn);
+                    if let Some(first) = metas.first() {
+                        let _ = get_lesson_conn(&conn, &first.id);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            }));
+        }
+
+        for h in handles {
+            h.join().expect("thread panicked under concurrent load");
+        }
+
+        // Verification
+        let verify_conn = open_connection_at(&db_file).expect("verify conn");
+        let metas = get_lesson_metas_conn(&verify_conn).expect("verify metas");
+        assert_eq!(metas.len(), num_writers * lessons_per_writer, "all written lessons must exist");
+        let completed = get_completed_conn(&verify_conn);
+        assert_eq!(completed.len(), num_writers * 13, "completed count must match alternating toggles");
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_special_characters_and_sql_injection() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "embedded_learner_spec_{}",
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let db_file = temp_dir.join("spec_chars.db");
+
+        let conn = open_connection_at(&db_file).expect("open connection");
+        init_schema_only(&conn).expect("init schema");
+
+        let test_cases = vec![
+            (
+                "id_sql_inject'; DROP TABLE lessons; --",
+                "Lesson SQL Inj Title: ' OR '1'='1' --",
+                "Summary with quotes: \"double\" and 'single' and `ticks`",
+                "# Body\n\n```c\nchar* s = \"quotes \\\" escaped\";\n```\nGotchas: ; -- // /* */",
+            ),
+            (
+                "id_null_byte_test\0_in_middle",
+                "Title with null \0 byte",
+                "Summary null \0 byte",
+                "Body containing \0 null byte inside markdown text \0 end",
+            ),
+            (
+                "id_unicode_emoji_⚡_🦀",
+                "STM32 Interrupts: ⚡ 100% Rust 🦀 & C++ \u{1F525}",
+                "Unicode: 中文 العربية עברית Русский 🎯",
+                "# Full Unicode Spectrum\n\nUTF-8: \u{26A1}\u{1F980}\u{1F4D6}",
+            ),
+            (
+                "../../../../etc/passwd",
+                "Path Traversal in ID & Title: C:\\Windows\\System32\\cmd.exe",
+                "Dashes: -- and em-dash — and en-dash –",
+                "Semicolons: ;;;; SELECT * FROM settings; --",
+            ),
+            (
+                "id_newlines_and_tabs",
+                "Title with\nNewline and\rCarriage and\tTab",
+                "Summary\r\nCRLF\x0Bvertical",
+                "# Markdown with whitespace\n\tTabbed\r\nWindows style CRLF\nDone.",
+            ),
+        ];
+
+        for (id, title, summary, body) in &test_cases {
+            let lesson = Lesson {
+                id: id.to_string(),
+                title: title.to_string(),
+                summary: summary.to_string(),
+                body: body.to_string(),
+                from_topic: Some("SpecialChars".to_string()),
+                quiz: vec![Question {
+                    q: "What about 'quotes' and ;?".to_string(),
+                    options: vec!["A's".to_string(), "B\"s".to_string(), "C;--".to_string()],
+                    answer: 1,
+                    explain: "Quotes 'work' properly;".to_string(),
+                }],
+                related: None,
+                created_at: Some(1700000000),
+            };
+
+            save_lesson_conn(&conn, &lesson).expect("saving lesson with special characters must succeed");
+            let retrieved = get_lesson_conn(&conn, id).expect("retrieving lesson by exact special-character ID must succeed");
+            assert_eq!(&retrieved.id, id);
+            assert_eq!(&retrieved.title, title);
+            assert_eq!(&retrieved.summary, summary);
+            assert_eq!(&retrieved.body, body);
+            assert_eq!(retrieved.quiz.len(), 1);
+            assert_eq!(retrieved.quiz[0].options[0], "A's");
+
+            // Verify toggle_completed with special character ID
+            let toggled = toggle_completed_conn(&conn, id).expect("toggle with special characters");
+            assert!(toggled);
+            let comp = get_completed_conn(&conn);
+            assert!(comp.contains(&id.to_string()));
+            let toggled_back = toggle_completed_conn(&conn, id).expect("toggle back");
+            assert!(!toggled_back);
+        }
+
+        // Test huge 100,000 character payload
+        let huge_body = "STM32 Register Config Line: 0x40021000 |= (1 << 5);\n".repeat(2000);
+        let huge_lesson = Lesson {
+            id: "huge_payload_lesson".to_string(),
+            title: "Huge Payload Test".to_string(),
+            summary: "100KB body test".to_string(),
+            body: huge_body.clone(),
+            from_topic: Some("Stress".to_string()),
+            quiz: vec![],
+            related: None,
+            created_at: Some(1700000001),
+        };
+        save_lesson_conn(&conn, &huge_lesson).expect("huge payload save");
+        let fetched_huge = get_lesson_conn(&conn, "huge_payload_lesson").expect("huge payload fetch");
+        assert_eq!(fetched_huge.body.len(), huge_body.len());
+
+        // Verify table integrity: table was NOT dropped by injection payloads
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM lessons", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, (test_cases.len() + 1) as i64, "table structure must remain fully intact");
+
+        // Test search query edge cases with wildcards (%, _, [, ])
+        let mut stmt = conn.prepare("SELECT COUNT(*) FROM lessons WHERE title LIKE ? ESCAPE '\\'").unwrap();
+        let wildcards = vec!["%", "_", "%%", "%_%", "\\", "'; DROP TABLE lessons; --"];
+        for pat in wildcards {
+            let res: Result<i64, _> = stmt.query_row(params![format!("%{}%", pat)], |r| r.get(0));
+            assert!(res.is_ok(), "query with wildcard {pat} must not fail");
+        }
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_benchmark_500_lessons_and_metadata_query() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "embedded_learner_bench_{}",
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let db_file = temp_dir.join("benchmark.db");
+
+        let conn = open_connection_at(&db_file).expect("open connection");
+        init_schema_only(&conn).expect("init schema");
+
+        let total_lessons = 500;
+        let mut lessons = Vec::with_capacity(total_lessons);
+        for i in 0..total_lessons {
+            lessons.push(Lesson {
+                id: format!("bench_lesson_{i:04}"),
+                title: format!("Microcontroller Peripheral #{i}: UART/SPI/I2C/DMA Hardware Interfacing"),
+                summary: format!("Comprehensive architectural notes and timing diagrams for peripheral #{i}."),
+                body: format!(
+                    "# Peripheral {i} Architecture\n\n\
+                     ## Memory Map\n\
+                     Base Address: `0x4000_{i:04}`\n\n\
+                     ```c\n\
+                     volatile uint32_t* CR1 = (uint32_t*)(0x40000000 + {i} * 0x400);\n\
+                     *CR1 |= (1 << 0); // Enable peripheral\n\
+                     ```\n\n\
+                     ### Timing Gotchas\n\
+                     Ensure APB bus clock gating is enabled before register access.\n"
+                ),
+                from_topic: Some(format!("Hardware Topic {}", i % 20)),
+                quiz: vec![
+                    Question {
+                        q: format!("What is the base offset for peripheral {i}?"),
+                        options: vec!["0x00".into(), "0x400".into(), "0x1000".into(), "0x20".into()],
+                        answer: 1,
+                        explain: "Peripherals on this bus are spaced at 0x400 intervals.".into(),
+                    }
+                ],
+                related: Some(vec![
+                    serde_json::json!({ "topic": format!("DMA Controller for Peripheral {i}"), "pct": 90 }),
+                    serde_json::json!({ "topic": format!("Interrupt Routing {i}"), "pct": 80 }),
+                ]),
+                created_at: Some(1700000000 + i as i64),
+            });
+        }
+
+        // Benchmark A: Batch Insert 500 Lessons in a single transaction
+        let start_batch = std::time::Instant::now();
+        let tx = conn.unchecked_transaction().expect("unchecked_transaction");
+        for l in &lessons {
+            insert_lesson_tx(&tx, l).expect("batch insert lesson");
+        }
+        tx.commit().expect("tx commit");
+        let batch_duration = start_batch.elapsed();
+        let batch_ms = batch_duration.as_secs_f64() * 1000.0;
+        let batch_throughput = total_lessons as f64 / batch_duration.as_secs_f64();
+
+        // Benchmark B: Query metadata for 500 lessons
+        let start_meta = std::time::Instant::now();
+        let metas = get_lesson_metas_conn(&conn).expect("get_lesson_metas_conn");
+        let meta_duration = start_meta.elapsed();
+        let meta_ms = meta_duration.as_secs_f64() * 1000.0;
+        assert_eq!(metas.len(), total_lessons, "all 500 lesson metas must be retrieved");
+
+        // Benchmark C: Point-lookup 100 random lessons
+        let start_lookups = std::time::Instant::now();
+        for i in (0..total_lessons).step_by(5) {
+            let l = get_lesson_conn(&conn, &format!("bench_lesson_{i:04}")).expect("lesson lookup");
+            assert_eq!(l.quiz.len(), 1);
+            assert!(l.related.is_some());
+        }
+        let lookup_duration = start_lookups.elapsed();
+        let lookup_ms = lookup_duration.as_secs_f64() * 1000.0;
+
+        // Benchmark D: 50 unbatched individual inserts (each committing individually)
+        let start_individual = std::time::Instant::now();
+        for i in 0..50 {
+            let ind_lesson = Lesson {
+                id: format!("ind_lesson_{i:04}"),
+                title: format!("Individual Insert {i}"),
+                summary: "Testing individual commit latency".into(),
+                body: "Short body".into(),
+                from_topic: None,
+                quiz: vec![],
+                related: None,
+                created_at: Some(1710000000 + i as i64),
+            };
+            save_lesson_conn(&conn, &ind_lesson).expect("individual save");
+        }
+        let individual_duration = start_individual.elapsed();
+        let ind_ms = individual_duration.as_secs_f64() * 1000.0;
+        let ind_avg_ms = ind_ms / 50.0;
+
+        println!(
+            "\n=== STORAGE BENCHMARK REPORT ===\n\
+             - 500 Lessons Batch Insert (1 TX): {:.2} ms ({:.0} lessons/sec)\n\
+             - 500 Lessons Meta Query: {:.2} ms ({:.3} ms per meta row)\n\
+             - 100 Random Point-Lookups: {:.2} ms ({:.3} ms/lookup)\n\
+             - 50 Unbatched Individual Inserts: {:.2} ms ({:.2} ms/commit)\n\
+             ================================",
+            batch_ms, batch_throughput, meta_ms, meta_ms / total_lessons as f64,
+            lookup_ms, lookup_ms / 100.0, ind_ms, ind_avg_ms
+        );
+
+        // Sanity thresholds
+        assert!(batch_ms < 5000.0, "500 batch inserts must take < 5000ms");
+        assert!(meta_ms < 200.0, "500 meta queries must take < 200ms");
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_crud_consistency_and_lifecycle() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "embedded_learner_crud_{}",
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let db_file = temp_dir.join("crud.db");
+
+        let conn = open_connection_at(&db_file).expect("open connection");
+        init_schema_only(&conn).expect("init schema");
+
+        // 1. save_lesson & UPSERT consistency
+        let l1 = Lesson {
+            id: "lesson_crud_test".to_string(),
+            title: "Original Title".to_string(),
+            summary: "Original Summary".to_string(),
+            body: "# Original Body".to_string(),
+            from_topic: Some("Topic1".to_string()),
+            quiz: vec![],
+            related: None,
+            created_at: Some(100),
+        };
+        save_lesson_conn(&conn, &l1).expect("initial save");
+        let fetched1 = get_lesson_conn(&conn, "lesson_crud_test").expect("fetched 1");
+        assert_eq!(fetched1.title, "Original Title");
+
+        let l1_updated = Lesson {
+            id: "lesson_crud_test".to_string(),
+            title: "Updated Title".to_string(),
+            summary: "Updated Summary".to_string(),
+            body: "# Updated Body".to_string(),
+            from_topic: Some("Topic1".to_string()),
+            quiz: vec![],
+            related: None,
+            created_at: Some(100),
+        };
+        save_lesson_conn(&conn, &l1_updated).expect("upsert save");
+        let fetched_up = get_lesson_conn(&conn, "lesson_crud_test").expect("fetched updated");
+        assert_eq!(fetched_up.title, "Updated Title");
+        assert_eq!(fetched_up.body, "# Updated Body");
+
+        // 2. toggle_completed consistency
+        assert_eq!(get_completed_conn(&conn).len(), 0);
+        let toggled_on = toggle_completed_conn(&conn, "lesson_crud_test").expect("toggle on");
+        assert!(toggled_on);
+        assert_eq!(get_completed_conn(&conn), vec!["lesson_crud_test".to_string()]);
+
+        let toggled_off = toggle_completed_conn(&conn, "lesson_crud_test").expect("toggle off");
+        assert!(!toggled_off);
+        assert_eq!(get_completed_conn(&conn).len(), 0);
+
+        // Toggle back on for delete test
+        let _ = toggle_completed_conn(&conn, "lesson_crud_test");
+        assert_eq!(get_completed_conn(&conn).len(), 1);
+
+        // 3. delete_lesson consistency: removes lesson AND progress entry
+        delete_lesson_conn(&conn, "lesson_crud_test").expect("delete_lesson");
+        assert!(get_lesson_conn(&conn, "lesson_crud_test").is_none(), "lesson must be deleted");
+        assert_eq!(get_completed_conn(&conn).len(), 0, "progress for deleted lesson must be deleted");
+
+        // Deleting non-existent lesson is a no-op that succeeds
+        assert!(delete_lesson_conn(&conn, "non_existent_lesson").is_ok());
+
+        // 4. delete_all_lessons consistency
+        for i in 0..10 {
+            let l = Lesson {
+                id: format!("bulk_{i}"),
+                title: format!("Bulk Lesson {i}"),
+                summary: "Bulk summary".to_string(),
+                body: "Bulk body".to_string(),
+                from_topic: None,
+                quiz: vec![],
+                related: None,
+                created_at: Some(200 + i),
+            };
+            save_lesson_conn(&conn, &l).expect("bulk save");
+            if i % 3 == 0 {
+                let _ = toggle_completed_conn(&conn, &format!("bulk_{i}"));
+            }
+        }
+        conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES ('current_id', 'bulk_3')", []).expect("set app_state");
+
+        assert_eq!(get_lesson_metas_conn(&conn).unwrap().len(), 10);
+        assert_eq!(get_completed_conn(&conn).len(), 4); // 0, 3, 6, 9
+
+        delete_all_lessons_conn(&conn).expect("delete_all_lessons");
+        assert_eq!(get_lesson_metas_conn(&conn).unwrap().len(), 0, "all lessons must be wiped");
+        assert_eq!(get_completed_conn(&conn).len(), 0, "all progress must be wiped");
+        let curr: Option<String> = conn.query_row("SELECT value FROM app_state WHERE key = 'current_id'", [], |r| r.get(0)).ok();
+        assert!(curr.is_none(), "current_id must be wiped from app_state");
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_font_selection_persistence_all_variants() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "embedded_learner_font_{}",
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let db_file = temp_dir.join("font_test.db");
+        let conn = open_connection_at(&db_file).unwrap();
+        let _ = conn.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)", []);
+
+        let fonts = ["inter", "atkinson", "system", "serif"];
+        for font_name in fonts {
+            let mut s = Settings::default();
+            s.font = font_name.to_string();
+            assert!(save_settings_tx(&conn, &s).is_ok());
+            let loaded = get_settings_conn(&conn);
+            assert_eq!(loaded.font, font_name, "Font {} failed to persist across simulated restart", font_name);
+        }
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_provider_switching_persistence() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "embedded_learner_prov_{}",
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let db_file = temp_dir.join("prov_test.db");
+        let conn = open_connection_at(&db_file).unwrap();
+        let _ = conn.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)", []);
+
+        // 1. Initial default is Antigravity
+        let def = get_settings_conn(&conn);
+        assert_eq!(def.provider, "antigravity");
+
+        // 2. Switch to OpenAI-compatible proxy
+        let mut proxy_settings = Settings::default();
+        proxy_settings.provider = "openai".to_string();
+        proxy_settings.base_url = "http://127.0.0.1:8317".to_string();
+        proxy_settings.api_key = "sk-proxy-test-key".to_string();
+        proxy_settings.model = "gemini-3-flash".to_string();
+        assert!(save_settings_tx(&conn, &proxy_settings).is_ok());
+
+        let reloaded = get_settings_conn(&conn);
+        assert_eq!(reloaded.provider, "openai");
+        assert_eq!(reloaded.base_url, "http://127.0.0.1:8317");
+        assert_eq!(reloaded.api_key, "sk-proxy-test-key");
+        assert_eq!(reloaded.model, "gemini-3-flash");
+
+        // 3. Switch back to Antigravity with custom ag_model & GCP project
+        let mut ag_settings = reloaded;
+        ag_settings.provider = "antigravity".to_string();
+        ag_settings.ag_model = "gemini-3.8-flash-high".to_string();
+        ag_settings.gcp_project = "embedded-learning-proj".to_string();
+        assert!(save_settings_tx(&conn, &ag_settings).is_ok());
+
+        let reloaded_ag = get_settings_conn(&conn);
+        assert_eq!(reloaded_ag.provider, "antigravity");
+        assert_eq!(reloaded_ag.ag_model, "gemini-3.8-flash-high");
+        assert_eq!(reloaded_ag.gcp_project, "embedded-learning-proj");
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_two_stage_delete_safety_simulation() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "embedded_learner_del_{}",
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let db_file = temp_dir.join("delete_test.db");
+        let conn = open_connection_at(&db_file).unwrap();
+        let _ = conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS lessons (id TEXT PRIMARY KEY, title TEXT NOT NULL, summary TEXT, body TEXT NOT NULL, quiz_json TEXT, related_json TEXT, from_topic TEXT, created_at INTEGER);
+             CREATE TABLE IF NOT EXISTS progress (lesson_id TEXT PRIMARY KEY);
+             CREATE TABLE IF NOT EXISTS app_state (key TEXT PRIMARY KEY, value TEXT);"
+        );
+
+        let sample = Lesson {
+            id: "test-del-safe-1".to_string(),
+            title: "Test Delete Title".to_string(),
+            summary: "Summary".to_string(),
+            body: "Body".to_string(),
+            from_topic: None,
+            quiz: vec![],
+            related: None,
+            created_at: Some(1720000000),
+        };
+        save_lesson_conn(&conn, &sample).unwrap();
+        conn.execute("INSERT INTO progress (lesson_id) VALUES ('test-del-safe-1')", []).unwrap();
+        conn.execute("INSERT INTO app_state (key, value) VALUES ('current_id', 'test-del-safe-1')", []).unwrap();
+
+        // Stage 1: armed = false -> click arms it.
+        let mut armed = false;
+        if !armed {
+            armed = true;
+        }
+        assert!(armed);
+        // Data is not touched!
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM lessons", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 1, "Lessons must not be touched on stage 1 arming");
+        let progress_count: i64 = conn.query_row("SELECT COUNT(*) FROM progress", [], |r| r.get(0)).unwrap();
+        assert_eq!(progress_count, 1);
+
+        // Stage 2: armed = true -> second click triggers deletion.
+        if armed {
+            armed = false;
+            delete_all_lessons_conn(&conn).unwrap();
+        }
+        assert!(!armed);
+        let final_count: i64 = conn.query_row("SELECT COUNT(*) FROM lessons", [], |r| r.get(0)).unwrap();
+        assert_eq!(final_count, 0, "Lessons must be wiped after stage 2 confirmation");
+        let final_prog: i64 = conn.query_row("SELECT COUNT(*) FROM progress", [], |r| r.get(0)).unwrap();
+        assert_eq!(final_prog, 0, "Progress must be wiped after stage 2 confirmation");
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_export_library_json_structure_and_validity() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "embedded_learner_exp_{}",
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let db_file = temp_dir.join("export_test.db");
+        let conn = open_connection_at(&db_file).unwrap();
+        let _ = conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS lessons (id TEXT PRIMARY KEY, title TEXT NOT NULL, summary TEXT, body TEXT NOT NULL, quiz_json TEXT, related_json TEXT, from_topic TEXT, created_at INTEGER);"
+        );
+
+        let l1 = Lesson {
+            id: "les-uart-1".to_string(),
+            title: "UART Hardware Protocol".to_string(),
+            summary: "Asynchronous serial communication".to_string(),
+            body: "# UART Protocol\n\nBaud rates and start/stop bits: $T_{bit} = 1 / \\text{baud}$.".to_string(),
+            from_topic: Some("UART".to_string()),
+            quiz: vec![
+                Question {
+                    q: "What is the standard idle line state in UART?".to_string(),
+                    options: vec!["Logic High (1)".to_string(), "Logic Low (0)".to_string()],
+                    answer: 0,
+                    explain: "UART idles at high logic level.".to_string(),
+                }
+            ],
+            related: Some(vec![serde_json::json!({"id": "les-spi-1", "title": "SPI Bus"})]),
+            created_at: Some(1729000000123),
+        };
+        save_lesson_conn(&conn, &l1).unwrap();
+
+        let json_output = export_all_json_conn(&conn).expect("export should succeed");
+        let parsed: Vec<Lesson> = serde_json::from_str(&json_output).expect("valid Vec<Lesson>");
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].id, "les-uart-1");
+        assert_eq!(parsed[0].title, "UART Hardware Protocol");
+        assert_eq!(parsed[0].quiz.len(), 1);
+        assert_eq!(parsed[0].quiz[0].answer, 0);
+        assert_eq!(parsed[0].quiz[0].explain, "UART idles at high logic level.");
+        assert_eq!(parsed[0].created_at, Some(1729000000123));
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_clear_progress_persistence() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "embedded_learner_prog_{}",
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let db_file = temp_dir.join("prog_test.db");
+        let conn = open_connection_at(&db_file).unwrap();
+        let _ = conn.execute("CREATE TABLE IF NOT EXISTS progress (lesson_id TEXT PRIMARY KEY)", []);
+        conn.execute("INSERT INTO progress (lesson_id) VALUES ('les-1'), ('les-2')", []).unwrap();
+        assert_eq!(get_completed_conn(&conn).len(), 2);
+
+        clear_progress_conn(&conn).unwrap();
+        assert!(get_completed_conn(&conn).is_empty());
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

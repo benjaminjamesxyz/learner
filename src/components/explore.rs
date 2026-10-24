@@ -290,4 +290,103 @@ mod tests {
         let dma_card = &TOPIC_SUGGESTIONS[2];
         assert!(find_existing_lesson(dma_card, &lessons).is_none());
     }
+
+    #[test]
+    fn test_find_existing_lesson_variations() {
+        // Match by keyword
+        let nvic_meta = LessonMeta {
+            id: "nvic-1".to_string(),
+            title: "Cortex-M Exception Handler".to_string(),
+            summary: "Handling interrupts".to_string(),
+            from_topic: Some("nvic prioritization and tail-chaining".to_string()),
+            created_at: None,
+        };
+        let nvic_card = &TOPIC_SUGGESTIONS[1]; // Interrupt Architecture & NVIC
+        assert!(find_existing_lesson(nvic_card, &[nvic_meta]).is_some());
+
+        // Case-insensitive matching
+        let timer_meta = LessonMeta {
+            id: "tim-1".to_string(),
+            title: "HARDWARE TIMERS & PWM GENERATION".to_string(),
+            summary: "PWM signals".to_string(),
+            from_topic: None,
+            created_at: None,
+        };
+        let timer_card = &TOPIC_SUGGESTIONS[5]; // Hardware Timers & PWM Generation
+        assert!(find_existing_lesson(timer_card, &[timer_meta]).is_some());
+    }
+
+    #[test]
+    fn test_compute_dynamic_explore_cards_empty_library() {
+        let cards = compute_dynamic_explore_cards(&[]);
+        assert_eq!(cards.len(), TOPIC_SUGGESTIONS.len());
+        for card in &cards {
+            assert!(!card.is_new_recommendation);
+            assert_eq!(card.badge, "Core topic");
+        }
+    }
+
+    #[test]
+    fn test_compute_dynamic_explore_cards_all_core_in_library() {
+        // Populate all 8 core topics as existing lessons
+        let all_core: Vec<LessonMeta> = TOPIC_SUGGESTIONS
+            .iter()
+            .enumerate()
+            .map(|(i, t)| LessonMeta {
+                id: format!("core-{}", i),
+                title: t.title.to_string(),
+                summary: t.desc.to_string(),
+                from_topic: Some(t.prompt.to_string()),
+                created_at: None,
+            })
+            .collect();
+
+        let cards = compute_dynamic_explore_cards(&all_core);
+        // Since no custom suggestions in DB and all core topics are generated, cards should be empty
+        assert!(cards.is_empty(), "All generated topics should produce empty cards list to trigger completion banner");
+    }
+
+    #[test]
+    fn test_compute_dynamic_explore_cards_surfaces_next_suggestions_and_excludes_existing() {
+        let _ = db::init_db();
+        let parent_lesson = crate::state::Lesson {
+            id: "parent-spi".to_string(),
+            title: "SPI Bus Protocol".to_string(),
+            summary: "Serial Peripheral Interface details".to_string(),
+            body: "# SPI".to_string(),
+            from_topic: Some("SPI".to_string()),
+            quiz: Vec::new(),
+            related: Some(vec![
+                serde_json::json!({ "topic": "Quad-SPI and Octal-SPI Flash", "pct": 92 }),
+                serde_json::json!({ "topic": "I2C Bus Protocol", "pct": 88 }),
+            ]),
+            created_at: Some(1700000000),
+        };
+        let _ = db::save_lesson(&parent_lesson);
+
+        // Library has SPI and I2C already
+        let lessons = vec![
+            parent_lesson.to_meta(),
+            LessonMeta {
+                id: "existing-i2c".to_string(),
+                title: "I2C Bus Protocol".to_string(),
+                summary: "Inter-Integrated Circuit".to_string(),
+                from_topic: Some("I2C Bus Protocol".to_string()),
+                created_at: Some(1700000001),
+            },
+        ];
+
+        let cards = compute_dynamic_explore_cards(&lessons);
+        // "Quad-SPI and Octal-SPI Flash" should be surfaced as a new recommendation
+        let qspi_card = cards.iter().find(|c| c.title == "Quad-SPI and Octal-SPI Flash");
+        assert!(qspi_card.is_some(), "Next suggestion Quad-SPI should be surfaced");
+        let qspi = qspi_card.unwrap();
+        assert!(qspi.is_new_recommendation);
+        assert_eq!(qspi.badge, "92% match");
+        assert_eq!(qspi.prompt, "Teach me this topic in depth: Quad-SPI and Octal-SPI Flash");
+
+        // "I2C Bus Protocol" is ALREADY in the library, so it must NOT be surfaced as a new recommendation
+        let i2c_card = cards.iter().find(|c| c.title == "I2C Bus Protocol" && c.is_new_recommendation);
+        assert!(i2c_card.is_none(), "Already-generated I2C must be excluded from suggestions");
+    }
 }

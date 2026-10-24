@@ -105,4 +105,11 @@ mod tests {
         assert!(html.contains("$E = mc^2$"));
         assert!(html.contains("$$V = IR$$"));
     }
+
+    #[test]
+    fn test_all_diagram_block_kinds() {
+        let md = "```timing\n{\"signal\": []}\n```\n\n```wave\n{\"signal\": []}\n```\n\n```waveform\n{\"signal\": []}\n```";
+        let html = render_markdown(md);
+        assert!(html.contains(r#"<div class="language-wavedrom"><pre><code class="language-wavedrom">{&quot;signal&quot;: []}"#));
+    }
 }

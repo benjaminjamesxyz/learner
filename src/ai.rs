@@ -547,6 +547,16 @@ struct OpenAiChatRequest<'a> {
     model: &'a str,
     messages: &'a [AgChatMsg],
 }
+pub fn resolve_openai_url(base_url: &str) -> String {
+    let base = base_url.trim_end_matches('/');
+    if base.ends_with("/chat/completions") {
+        base.to_string()
+    } else if base.ends_with("/v1") {
+        format!("{base}/chat/completions")
+    } else {
+        format!("{base}/v1/chat/completions")
+    }
+}
 
 pub async fn ai_chat(
     base_url: &str,
@@ -554,15 +564,7 @@ pub async fn ai_chat(
     model: &str,
     messages: &[AgChatMsg],
 ) -> Result<String, String> {
-    let base = base_url.trim_end_matches('/');
-    let url = if base.ends_with("/chat/completions") {
-        base.to_string()
-    } else if base.ends_with("/v1") {
-        format!("{base}/chat/completions")
-    } else {
-        format!("{base}/v1/chat/completions")
-    };
-
+    let url = resolve_openai_url(base_url);
     let client = reqwest::Client::new();
     let mut req = client
         .post(&url)
@@ -634,5 +636,52 @@ mod tests {
             }
         });
         assert_eq!(extract_candidate_text(&json), Some("Wrapped candidate".to_string()));
+    }
+
+    #[test]
+    fn test_resolve_openai_url() {
+        assert_eq!(
+            resolve_openai_url("http://127.0.0.1:8317"),
+            "http://127.0.0.1:8317/v1/chat/completions"
+        );
+        assert_eq!(
+            resolve_openai_url("http://127.0.0.1:8317/"),
+            "http://127.0.0.1:8317/v1/chat/completions"
+        );
+        assert_eq!(
+            resolve_openai_url("http://localhost:11434/v1"),
+            "http://localhost:11434/v1/chat/completions"
+        );
+        assert_eq!(
+            resolve_openai_url("https://api.openai.com/v1/"),
+            "https://api.openai.com/v1/chat/completions"
+        );
+        assert_eq!(
+            resolve_openai_url("http://custom-proxy:8080/v1/chat/completions"),
+            "http://custom-proxy:8080/v1/chat/completions"
+        );
+    }
+
+    #[test]
+    fn test_extract_code_oauth() {
+        let normal = "/oauth2callback?code=4%2F0AY0e-gtest_code_12345&scope=email";
+        assert_eq!(
+            extract_code(normal),
+            Some("4/0AY0e-gtest_code_12345".to_string())
+        );
+
+        let no_code = "/oauth2callback?error=access_denied";
+        assert_eq!(extract_code(no_code), None);
+
+        let empty_path = "/";
+        assert_eq!(extract_code(empty_path), None);
+    }
+
+    #[test]
+    fn test_percent_decode() {
+        assert_eq!(percent_decode("hello%20world"), "hello world");
+        assert_eq!(percent_decode("4%2Fabc"), "4/abc");
+        assert_eq!(percent_decode("no_escapes"), "no_escapes");
+        assert_eq!(percent_decode("invalid%2"), "invalid%2");
     }
 }

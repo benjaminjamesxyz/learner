@@ -19,37 +19,15 @@ pub fn Sidebar(
 ) -> Element {
     let mut delete_arm_id = use_signal(|| None::<String>);
     let mut delete_all_armed = use_signal(|| false);
+    // Debounce buffer for search; search_query only updates after 150ms of typing idle
+    let mut pending_query = use_signal(|| search_query.read().clone());
     let all_lessons = lessons.read();
     let query = search_query.read().trim().to_lowercase();
     let completed_ids = completed.read();
     let curr_id = current_id.read();
 
-    // Filter lessons matching query in title, summary, or body
-    let filtered_lessons: Vec<(usize, &LessonMeta)> = all_lessons
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| {
-            if query.is_empty() {
-                true
-            } else {
-                l.title.to_lowercase().contains(&query)
-                    || l.summary.to_lowercase().contains(&query)
-            }
-        })
-        .collect();
-
-    // Completed count of existing lessons
-    let done_count = completed_ids
-        .iter()
-        .filter(|id| all_lessons.iter().any(|l| &l.id == *id))
-        .count();
-    let total_count = all_lessons.len();
-    let pct = if total_count > 0 {
-        (done_count as f64 / total_count as f64) * 100.0
-    } else {
-        0.0
-    };
-
+    let filtered_lessons = filter_lessons(&all_lessons, &query);
+    let (done_count, total_count, pct) = calculate_completion_stats(&all_lessons, &completed_ids);
 
     rsx! {
         div {
@@ -101,7 +79,7 @@ pub fn Sidebar(
             div {
                 style: "display: flex; gap: 6px; padding: 10px 10px 6px;",
                 button {
-                    id: "btn-home",
+                    id: "btn-sidebar-home",
                     class: "ghost",
                     style: "flex: 1; margin: 0; padding: 8px 10px; font-size: 12.5px;",
                     title: "Home / Explore Topics",
@@ -122,8 +100,17 @@ pub fn Sidebar(
                     r#type: "search",
                     placeholder: "🔍 Search library...",
                     autocomplete: "off",
-                    value: "{search_query}",
-                    oninput: move |evt| search_query.set(evt.value()),
+                    value: "{pending_query}",
+                    oninput: move |evt| {
+                        let v = evt.value();
+                        pending_query.set(v.clone());
+                        spawn(async move {
+                            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                            if pending_query.read().as_str() == v.as_str() {
+                                search_query.set(v);
+                            }
+                        });
+                    },
                 }
             }
             div {
@@ -230,5 +217,290 @@ pub fn Sidebar(
                 }
             }
         }
+    }
+}
+
+/// Filter lessons matching query in title or summary (case-insensitive, whitespace-trimmed)
+pub fn filter_lessons<'a>(all_lessons: &'a [LessonMeta], query: &str) -> Vec<(usize, &'a LessonMeta)> {
+    let q = query.trim().to_lowercase();
+    all_lessons
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| {
+            if q.is_empty() {
+                true
+            } else {
+                l.title.to_lowercase().contains(&q)
+                    || l.summary.to_lowercase().contains(&q)
+            }
+        })
+        .collect()
+}
+
+/// Calculates completion progress stats, ignoring deleted/stale IDs
+pub fn calculate_completion_stats(all_lessons: &[LessonMeta], completed_ids: &[String]) -> (usize, usize, f64) {
+    let total_count = all_lessons.len();
+    let done_count = completed_ids
+        .iter()
+        .filter(|id| all_lessons.iter().any(|l| &l.id == *id))
+        .count();
+    let pct = if total_count > 0 {
+        (done_count as f64 / total_count as f64) * 100.0
+    } else {
+        0.0
+    };
+    (done_count, total_count, pct)
+}
+
+/// Computes navigation bounds for previous and next buttons
+pub fn compute_nav_bounds(lessons: &[LessonMeta], current_id: Option<&str>) -> (Option<usize>, bool, bool) {
+    let active_index = current_id.and_then(|id| lessons.iter().position(|l| l.id == id));
+    let has_prev = active_index.map(|idx| idx > 0).unwrap_or(false);
+    let has_next = active_index
+        .map(|idx| idx + 1 < lessons.len())
+        .unwrap_or(false);
+    (active_index, has_prev, has_next)
+}
+
+/// Returns the ID of the previous lesson if within bounds
+pub fn get_prev_id(lessons: &[LessonMeta], current_id: Option<&str>) -> Option<String> {
+    let id = current_id?;
+    let idx = lessons.iter().position(|l| l.id == id)?;
+    if idx > 0 {
+        Some(lessons[idx - 1].id.clone())
+    } else {
+        None
+    }
+}
+
+/// Returns the ID of the next lesson if within bounds
+pub fn get_next_id(lessons: &[LessonMeta], current_id: Option<&str>) -> Option<String> {
+    let id = current_id?;
+    let idx = lessons.iter().position(|l| l.id == id)?;
+    if idx + 1 < lessons.len() {
+        Some(lessons[idx + 1].id.clone())
+    } else {
+        None
+    }
+}
+
+/// Determines whether the view should show Explore vs LessonView
+pub fn should_render_explore(home_open: bool, has_active_lesson: bool) -> bool {
+    home_open || !has_active_lesson
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_lessons() -> Vec<LessonMeta> {
+        vec![
+            LessonMeta {
+                id: "lesson-1".to_string(),
+                title: "Memory-Mapped I/O".to_string(),
+                summary: "Volatile pointers and peripheral register structs".to_string(),
+                from_topic: None,
+                created_at: None,
+            },
+            LessonMeta {
+                id: "lesson-2".to_string(),
+                title: "Interrupt Architecture & NVIC".to_string(),
+                summary: "Vector tables, priority levels, and tail-chaining".to_string(),
+                from_topic: None,
+                created_at: None,
+            },
+            LessonMeta {
+                id: "lesson-3".to_string(),
+                title: "Direct Memory Access (DMA)".to_string(),
+                summary: "Peripheral-to-memory streams and circular buffers".to_string(),
+                from_topic: None,
+                created_at: None,
+            },
+            LessonMeta {
+                id: "lesson-4".to_string(),
+                title: "UART Protocol & Baud Rate Generation".to_string(),
+                summary: "Asynchronous serial framing and oversampling".to_string(),
+                from_topic: None,
+                created_at: None,
+            },
+        ]
+    }
+
+    #[test]
+    fn test_filter_empty_and_whitespace_query() {
+        let lessons = sample_lessons();
+        let res_empty = filter_lessons(&lessons, "");
+        assert_eq!(res_empty.len(), 4, "Empty query should return all lessons");
+        assert_eq!(res_empty[0].0, 0);
+        assert_eq!(res_empty[3].0, 3);
+
+        let res_ws = filter_lessons(&lessons, "   \t\n  ");
+        assert_eq!(res_ws.len(), 4, "Whitespace query should return all lessons");
+    }
+
+    #[test]
+    fn test_filter_non_matching_query() {
+        let lessons = sample_lessons();
+        let res = filter_lessons(&lessons, "QuantumComputing");
+        assert!(res.is_empty(), "Non-matching query should return empty list");
+    }
+
+    #[test]
+    fn test_filter_case_insensitivity() {
+        let lessons = sample_lessons();
+
+        // Lowercase query matches uppercase title
+        let res_lower = filter_lessons(&lessons, "dma");
+        assert_eq!(res_lower.len(), 1);
+        assert_eq!(res_lower[0].1.title, "Direct Memory Access (DMA)");
+
+        // Uppercase query matches title
+        let res_upper = filter_lessons(&lessons, "NVIC");
+        assert_eq!(res_upper.len(), 1);
+        assert_eq!(res_upper[0].1.title, "Interrupt Architecture & NVIC");
+
+        // Mixed case matches title
+        let res_mixed = filter_lessons(&lessons, "uArT");
+        assert_eq!(res_mixed.len(), 1);
+        assert_eq!(res_mixed[0].1.title, "UART Protocol & Baud Rate Generation");
+    }
+
+    #[test]
+    fn test_filter_matches_summary() {
+        let lessons = sample_lessons();
+
+        // "volatile" appears only in summary of lesson 1
+        let res = filter_lessons(&lessons, "volatile");
+        assert_eq!(res.len(), 1);
+        assert_eq!(res[0].1.id, "lesson-1");
+
+        // "circular" appears only in summary of lesson 3
+        let res2 = filter_lessons(&lessons, "circular");
+        assert_eq!(res2.len(), 1);
+        assert_eq!(res2[0].1.id, "lesson-3");
+    }
+
+    #[test]
+    fn test_filter_preserves_original_indices() {
+        let lessons = sample_lessons();
+        let res = filter_lessons(&lessons, "DMA");
+        assert_eq!(res.len(), 1);
+        // Lesson 3 was at index 2 in original list
+        assert_eq!(res[0].0, 2, "Filtered result must preserve curriculum index (2)");
+    }
+
+    #[test]
+    fn test_filter_lessons_speed_benchmark() {
+        // Create 200 mock lessons
+        let mut many_lessons = Vec::with_capacity(200);
+        for i in 0..200 {
+            many_lessons.push(LessonMeta {
+                id: format!("id-{}", i),
+                title: format!("Microcontroller Topic #{}: Interrupts and Timers", i),
+                summary: format!("Comprehensive analysis of peripheral block {} and volatile registers", i),
+                from_topic: None,
+                created_at: None,
+            });
+        }
+
+        let start = std::time::Instant::now();
+        let iterations = 1000;
+        for _ in 0..iterations {
+            let _ = filter_lessons(&many_lessons, "interrupts");
+            let _ = filter_lessons(&many_lessons, "block 42");
+            let _ = filter_lessons(&many_lessons, "nonexistent");
+        }
+        let elapsed = start.elapsed();
+        // 3000 filters over 200 lessons should complete in well under 1000ms even under CPU load
+        assert!(elapsed.as_millis() < 1000, "Filtering 3,000 times took too long: {:?}", elapsed);
+    }
+
+    #[test]
+    fn test_completion_stats() {
+        let lessons = sample_lessons();
+        let completed = vec!["lesson-1".to_string(), "lesson-3".to_string(), "stale-id".to_string()];
+
+        let (done, total, pct) = calculate_completion_stats(&lessons, &completed);
+        assert_eq!(done, 2, "Stale ID should be excluded from done count");
+        assert_eq!(total, 4);
+        assert!((pct - 50.0).abs() < f64::EPSILON, "Percentage should be 50.0%");
+
+        let (done0, total0, pct0) = calculate_completion_stats(&[], &completed);
+        assert_eq!(done0, 0);
+        assert_eq!(total0, 0);
+        assert_eq!(pct0, 0.0);
+    }
+
+    #[test]
+    fn test_nav_bounds_empty_and_single() {
+        let (idx, prev, next) = compute_nav_bounds(&[], None);
+        assert_eq!(idx, None);
+        assert!(!prev);
+        assert!(!next);
+
+        let one_lesson = vec![LessonMeta {
+            id: "lone".to_string(),
+            title: "Solo".to_string(),
+            summary: "Only one".to_string(),
+            from_topic: None,
+            created_at: None,
+        }];
+        let (idx1, prev1, next1) = compute_nav_bounds(&one_lesson, Some("lone"));
+        assert_eq!(idx1, Some(0));
+        assert!(!prev1, "Single lesson must disable Prev");
+        assert!(!next1, "Single lesson must disable Next");
+        assert_eq!(get_prev_id(&one_lesson, Some("lone")), None);
+        assert_eq!(get_next_id(&one_lesson, Some("lone")), None);
+    }
+
+    #[test]
+    fn test_nav_bounds_multi_lesson() {
+        let lessons = sample_lessons(); // 4 lessons
+
+        // 1. First lesson: index 0
+        let (idx0, prev0, next0) = compute_nav_bounds(&lessons, Some("lesson-1"));
+        assert_eq!(idx0, Some(0));
+        assert!(!prev0, "First lesson must disable Prev");
+        assert!(next0, "First lesson must enable Next");
+        assert_eq!(get_prev_id(&lessons, Some("lesson-1")), None);
+        assert_eq!(get_next_id(&lessons, Some("lesson-1")), Some("lesson-2".to_string()));
+
+        // 2. Middle lesson: index 1
+        let (idx1, prev1, next1) = compute_nav_bounds(&lessons, Some("lesson-2"));
+        assert_eq!(idx1, Some(1));
+        assert!(prev1, "Middle lesson must enable Prev");
+        assert!(next1, "Middle lesson must enable Next");
+        assert_eq!(get_prev_id(&lessons, Some("lesson-2")), Some("lesson-1".to_string()));
+        assert_eq!(get_next_id(&lessons, Some("lesson-2")), Some("lesson-3".to_string()));
+
+        // 3. Last lesson: index 3
+        let (idx3, prev3, next3) = compute_nav_bounds(&lessons, Some("lesson-4"));
+        assert_eq!(idx3, Some(3));
+        assert!(prev3, "Last lesson must enable Prev");
+        assert!(!next3, "Last lesson must disable Next");
+        assert_eq!(get_prev_id(&lessons, Some("lesson-4")), Some("lesson-3".to_string()));
+        assert_eq!(get_next_id(&lessons, Some("lesson-4")), None);
+
+        // 4. Invalid ID
+        let (id_inv, prev_inv, next_inv) = compute_nav_bounds(&lessons, Some("nonexistent"));
+        assert_eq!(id_inv, None);
+        assert!(!prev_inv);
+        assert!(!next_inv);
+    }
+
+    #[test]
+    fn test_view_transition_state_machine() {
+        // 1. Initial empty state: no active lesson -> shows Explore
+        assert!(should_render_explore(false, false));
+        assert!(should_render_explore(true, false));
+
+        // 2. Active lesson loaded, home closed -> shows LessonView
+        assert!(!should_render_explore(false, true));
+
+        // 3. From active lesson, user clicks "Home" -> home_open = true -> shows Explore
+        assert!(should_render_explore(true, true));
+
+        // 4. User selects lesson from sidebar or dynamic card -> home_open = false -> shows LessonView
+        assert!(!should_render_explore(false, true));
     }
 }

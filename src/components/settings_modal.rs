@@ -1,7 +1,9 @@
 use crate::state::{LessonMeta, Settings};
 use dioxus::prelude::*;
 
-fn close_dialog(mut open: Signal<bool>, on_close: Option<EventHandler<()>>) {
+// Revert live font preview so a changed-but-unsaved font doesn't leak past close.
+fn close_dialog(saved_font: &str, mut open: Signal<bool>, on_close: Option<EventHandler<()>>) {
+    let _ = document::eval(&format!("document.body.dataset.font = {:?};", saved_font));
     open.set(false);
     if let Some(h) = &on_close {
         h.call(());
@@ -38,6 +40,7 @@ pub fn SettingsModal(
     // Refresh Ag status whenever the modal opens
     use_effect(use_reactive(&*open.read(), move |is_open| {
         if is_open {
+            delete_all_armed.set(false);
             spawn(async move {
                 let st = crate::ai::antigravity_status().await;
                 if st.logged_in && st.source == "omp" {
@@ -121,6 +124,7 @@ pub fn SettingsModal(
     };
 
     let reset_progress = move |_| {
+        let _ = crate::db::clear_progress();
         completed.write().clear();
         test_result.set(("✓ Progress reset to 0".to_string(), true));
     };
@@ -133,7 +137,7 @@ pub fn SettingsModal(
         div {
             class: "dialog-backdrop",
             style: "position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65); z-index: 999; backdrop-filter: blur(2px);",
-            onclick: move |_| close_dialog(open, on_close),
+            onclick: move |_| close_dialog(&settings.read().font, open, on_close),
         }
 
         dialog {
@@ -156,10 +160,10 @@ pub fn SettingsModal(
                     };
                     settings.set(new_settings.clone());
                     let _ = document::eval(&format!("document.body.dataset.font = {:?};", new_settings.font));
+                    close_dialog(&new_settings.font, open, on_close);
                     if let Some(handler) = &on_save {
                         handler.call(new_settings);
                     }
-                    close_dialog(open, on_close);
                 },
                 div {
                     style: "display: flex; align-items: center; justify-content: space-between;",
@@ -168,7 +172,7 @@ pub fn SettingsModal(
                         r#type: "button",
                         class: "ghost",
                         style: "padding: 2px 8px;",
-                        onclick: move |_| close_dialog(open, on_close),
+                        onclick: move |_| close_dialog(&settings.read().font, open, on_close),
                         "✕"
                     }
                 }
