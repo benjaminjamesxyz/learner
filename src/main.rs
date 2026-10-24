@@ -214,8 +214,7 @@ fn App() -> Element {
         let _ = state::save_state(&s);
     });
 
-    let total_lessons_count = lessons.read().len();
-    let completed_count = completed.read().len();
+
     let curr_id_opt = current_id.read().clone();
 
     // Determine active lesson
@@ -365,25 +364,7 @@ fn App() -> Element {
     };
 
     rsx! {
-        Header {
-            completed_count: completed_count,
-            total_count: total_lessons_count,
-            on_home: move |_| {
-                home_open.set(true);
-            },
-            on_graph: move |_| {
-                show_graph.set(true);
-            },
-            on_playground: move |_| {
-                show_playground.set(true);
-            },
-            on_settings: move |_| {
-                show_settings.set(true);
-            },
-            on_new_topic: move |_| {
-                home_open.set(true);
-            },
-        }
+
 
         div {
             class: "layout",
@@ -398,6 +379,18 @@ fn App() -> Element {
                 on_delete: handle_delete_by_id,
                 on_new_topic: move |_| {
                     home_open.set(true);
+                },
+                on_home: move |_| {
+                    home_open.set(true);
+                },
+                on_graph: move |_| {
+                    show_graph.set(true);
+                },
+                on_playground: move |_| {
+                    show_playground.set(true);
+                },
+                on_settings: move |_| {
+                    show_settings.set(true);
                 },
                 on_delete_all: move |_| {
                     lessons.write().clear();
@@ -438,7 +431,7 @@ fn App() -> Element {
             ChatPanel {
                 lesson: active_lesson,
                 settings: settings,
-                has_any_lessons: total_lessons_count > 0,
+                has_any_lessons: !lessons.read().is_empty(),
             }
         }
 

@@ -10,6 +10,10 @@ pub fn Sidebar(
     home_open: Signal<bool>,
     on_delete: EventHandler<String>,
     on_new_topic: EventHandler<()>,
+    on_home: EventHandler<()>,
+    on_graph: EventHandler<()>,
+    on_playground: EventHandler<()>,
+    on_settings: EventHandler<()>,
     #[props(default)]
     on_delete_all: Option<EventHandler<()>>,
 ) -> Element {
@@ -51,10 +55,55 @@ pub fn Sidebar(
     rsx! {
         div {
             id: "sidebar",
-            button {
-                id: "btn-new-topic",
-                onclick: move |_| on_new_topic.call(()),
-                "+ New topic"
+            div {
+                class: "sidebar-brand",
+                style: "display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 10px; border-bottom: 1px solid var(--border);",
+                div {
+                    style: "display: flex; align-items: center; gap: 8px;",
+                    span { class: "chip-logo", "⌁" }
+                    span { style: "font-weight: 600; font-size: 13.5px; color: var(--fg);", "Embedded Systems" }
+                }
+                div {
+                    style: "display: flex; align-items: center; gap: 4px;",
+                    button {
+                        class: "ghost",
+                        style: "padding: 4px 6px; font-size: 12px;",
+                        title: "Topic Relationship Graph",
+                        onclick: move |_| on_graph.call(()),
+                        "⛶"
+                    }
+                    button {
+                        class: "ghost",
+                        style: "padding: 4px 6px; font-size: 12px;",
+                        title: "32-bit Register Simulator",
+                        onclick: move |_| on_playground.call(()),
+                        "01"
+                    }
+                    button {
+                        class: "ghost",
+                        style: "padding: 4px 6px; font-size: 12px;",
+                        title: "Settings",
+                        onclick: move |_| on_settings.call(()),
+                        "⚙"
+                    }
+                }
+            }
+
+            div {
+                style: "display: flex; gap: 8px; padding: 10px 10px 6px;",
+                button {
+                    id: "btn-new-topic",
+                    style: "flex: 1; margin: 0; padding: 8px 12px; font-size: 13px;",
+                    onclick: move |_| on_new_topic.call(()),
+                    "+ New topic"
+                }
+                button {
+                    class: "ghost",
+                    style: "padding: 8px 10px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border);",
+                    title: "Explore / Home",
+                    onclick: move |_| on_home.call(()),
+                    "⌂ Home"
+                }
             }
             div {
                 class: "sidebar-search-wrap",

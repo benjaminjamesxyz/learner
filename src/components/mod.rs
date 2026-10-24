@@ -11,7 +11,7 @@ pub mod topic_graph;
 pub use bitfield::*;
 pub use chat_panel::*;
 pub use explore::*;
-pub use header::*;
+
 pub use lesson_view::*;
 
 pub use settings_modal::*;
