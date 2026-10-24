@@ -137,6 +137,7 @@ button {
 }
 button:hover { filter: brightness(1.1); }
 button:disabled { opacity: 0.4; cursor: default; }
+button:focus:not(:focus-visible) { outline: none; }
 button.ghost {
   background: transparent;
   color: var(--fg);

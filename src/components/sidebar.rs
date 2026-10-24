@@ -50,7 +50,6 @@ pub fn Sidebar(
         0.0
     };
 
-    let is_home = *home_open.read();
 
     rsx! {
         div {
@@ -69,7 +68,7 @@ pub fn Sidebar(
                     style: "display: flex; align-items: center; gap: 4px;",
                     button {
                         id: "btn-home-icon",
-                        class: if is_home { "ghost active" } else { "ghost" },
+                        class: "ghost",
                         style: "padding: 4px 6px; font-size: 13px;",
                         title: "Home / Explore Topics",
                         onclick: move |_| on_home.call(()),
@@ -103,12 +102,8 @@ pub fn Sidebar(
                 style: "display: flex; gap: 6px; padding: 10px 10px 6px;",
                 button {
                     id: "btn-home",
-                    class: if is_home { "btn-home active" } else { "btn-home ghost" },
-                    style: if is_home {
-                        "flex: 1; padding: 8px 10px; font-size: 12.5px; font-weight: 600; background: var(--surface-2); border: 1px solid var(--accent); color: var(--accent); border-radius: 6px; cursor: pointer;"
-                    } else {
-                        "flex: 1; padding: 8px 10px; font-size: 12.5px; font-weight: 500; background: var(--surface); border: 1px solid var(--border); color: var(--fg); border-radius: 6px; cursor: pointer;"
-                    },
+                    class: "ghost",
+                    style: "flex: 1; margin: 0; padding: 8px 10px; font-size: 12.5px;",
                     title: "Home / Explore Topics",
                     onclick: move |_| on_home.call(()),
                     "⌂ Home"
