@@ -1,5 +1,6 @@
 mod ai;
 mod components;
+mod db;
 mod markdown;
 mod prompts;
 mod state;
@@ -7,7 +8,7 @@ mod state;
 use components::*;
 use dioxus::desktop::{tao::dpi::LogicalSize, Config, WindowBuilder};
 use dioxus::prelude::*;
-use state::{Lesson, Settings, StoredState};
+use state::{Lesson, LessonMeta, Settings};
 
 const STYLES_CSS: &str = include_str!("../assets/styles.css");
 const KATEX_CSS: &str = include_str!("../assets/vendor/katex.min.css");
@@ -24,6 +25,7 @@ const PRISM_CPP_JS: &str = include_str!("../assets/vendor/prism-cpp.min.js");
 const PRISM_BASH_JS: &str = include_str!("../assets/vendor/prism-bash.min.js");
 const PRISM_PYTHON_JS: &str = include_str!("../assets/vendor/prism-python.min.js");
 const DIAGRAM_ENGINE_JS: &str = include_str!("../assets/vendor/diagram-engine.js");
+
 fn build_custom_head() -> String {
     format!(
         r#"
@@ -35,6 +37,7 @@ fn build_custom_head() -> String {
         "#
     )
 }
+
 fn main() {
     let cfg = Config::new()
         .with_window(
@@ -53,10 +56,11 @@ fn do_teach(
     mut generating: Signal<bool>,
     mut status_message: Signal<String>,
     settings: Signal<Settings>,
-    mut lessons: Signal<Vec<Lesson>>,
+    mut lessons: Signal<Vec<LessonMeta>>,
     mut current_id: Signal<Option<String>>,
     mut home_open: Signal<bool>,
     mut last_generated: Signal<Option<Lesson>>,
+    mut active_lesson: Signal<Option<Lesson>>,
 ) {
     if *generating.read() {
         return;
@@ -92,8 +96,10 @@ fn do_teach(
                 match state::parse_lesson_response(&reply, &topic) {
                     Ok(new_lesson) => {
                         let new_id = new_lesson.id.clone();
-                        last_generated.set(Some(new_lesson.clone()));
-                        lessons.write().push(new_lesson);
+                        let _ = db::save_lesson(&new_lesson);
+                        lessons.write().push(new_lesson.to_meta());
+                        active_lesson.set(Some(new_lesson.clone()));
+                        last_generated.set(Some(new_lesson));
                         current_id.set(Some(new_id));
                         home_open.set(false);
                         status_message.set("Lesson generated successfully!".to_string());
@@ -114,14 +120,19 @@ fn do_teach(
 
 #[component]
 fn App() -> Element {
-    let stored = state::load_state();
-    let first_lesson = stored.lessons.first().cloned();
-    let initial_current = stored.current_id.or_else(|| first_lesson.as_ref().map(|l| l.id.clone()));
+    let _ = db::init_db();
+    let initial_metas = db::get_lesson_metas().unwrap_or_default();
+    let initial_completed = db::get_completed();
+    let initial_settings = db::get_settings();
+    let initial_current = db::get_current_id().or_else(|| initial_metas.first().map(|l| l.id.clone()));
 
-    let mut lessons = use_signal(|| stored.lessons);
-    let mut completed = use_signal(|| stored.completed);
-    let mut settings = use_signal(|| stored.settings);
+    let mut lessons = use_signal(|| initial_metas);
+    let mut completed = use_signal(|| initial_completed);
+    let mut settings = use_signal(|| initial_settings);
     let mut current_id = use_signal(|| initial_current);
+    let mut active_lesson = use_signal(|| {
+        current_id.read().as_deref().and_then(db::get_lesson)
+    });
     let search_query = use_signal(String::new);
     let mut home_open = use_signal(|| false);
 
@@ -141,6 +152,7 @@ fn App() -> Element {
             font_val
         ));
     });
+
     // Safely inject third-party JS engines into body after DOM mounts
     use_effect(move || {
         spawn(async move {
@@ -204,24 +216,18 @@ fn App() -> Element {
         });
     });
 
-    // Auto-save state strictly when lessons, completed, settings, or current_id change
-    use_effect(use_reactive((&lessons, &completed, &settings, &current_id), move |(l, c, s, id)| {
-        let state_to_save = StoredState {
-            lessons: l(),
-            completed: c(),
-            settings: s(),
-            current_id: id(),
-        };
-        let _ = state::save_state(&state_to_save);
+    // Lazily load active lesson from SQLite whenever current_id changes
+    use_effect(use_reactive(&current_id, move |id_opt| {
+        let id_val = id_opt();
+        let l = id_val.as_deref().and_then(db::get_lesson);
+        active_lesson.set(l);
+        let _ = db::set_current_id(id_val.as_deref());
     }));
 
     let curr_id_read = current_id.read();
-
-    // Determine active lesson without cloning
     let active_index = curr_id_read
         .as_deref()
         .and_then(|id| lessons.read().iter().position(|l| l.id == id));
-    let active_lesson = active_index.and_then(|idx| lessons.read().get(idx).cloned());
 
     let has_prev = active_index.map(|idx| idx > 0).unwrap_or(false);
     let has_next = active_index
@@ -236,11 +242,15 @@ fn App() -> Element {
     // Actions
     let handle_toggle_complete = move |_| {
         if let Some(id) = current_id.read().clone() {
-            let mut comp = completed.write();
-            if let Some(pos) = comp.iter().position(|x| x == &id) {
-                comp.remove(pos);
-            } else {
-                comp.push(id);
+            if let Ok(now_done) = db::toggle_completed(&id) {
+                let mut comp = completed.write();
+                if now_done {
+                    if !comp.contains(&id) {
+                        comp.push(id);
+                    }
+                } else {
+                    comp.retain(|x| x != &id);
+                }
             }
         }
     };
@@ -274,6 +284,7 @@ fn App() -> Element {
     let handle_delete_current = move |_| {
         let curr = current_id.read().clone();
         if let Some(id) = curr {
+            let _ = db::delete_lesson(&id);
             let mut l_list = lessons.write();
             l_list.retain(|x| x.id != id);
             completed.write().retain(|x| x != &id);
@@ -287,6 +298,7 @@ fn App() -> Element {
     };
 
     let handle_delete_by_id = move |id_to_del: String| {
+        let _ = db::delete_lesson(&id_to_del);
         let mut l_list = lessons.write();
         l_list.retain(|x| x.id != id_to_del);
         completed.write().retain(|x| x != &id_to_del);
@@ -302,9 +314,7 @@ fn App() -> Element {
     };
 
     let handle_export_markdown = move |_| {
-        let curr = current_id.read().clone();
-        let l_opt = curr.and_then(|id| lessons.read().iter().find(|x| x.id == id).cloned());
-        if let Some(l) = l_opt {
+        if let Some(l) = active_lesson.read().clone() {
             let content = format!(
                 "---\ntitle: \"{}\"\nsummary: \"{}\"\ncreated: {}\n---\n\n{}",
                 l.title,
@@ -333,9 +343,7 @@ fn App() -> Element {
     };
 
     let handle_export_anki = move |_| {
-        let curr = current_id.read().clone();
-        let l_opt = curr.and_then(|id| lessons.read().iter().find(|x| x.id == id).cloned());
-        if let Some(l) = l_opt {
+        if let Some(l) = active_lesson.read().clone() {
             let mut tsv = String::new();
             for q in &l.quiz {
                 let question_card = format!("<b>[{}]</b><br>{}", l.title, q.q);
@@ -364,8 +372,6 @@ fn App() -> Element {
     };
 
     rsx! {
-
-
         div {
             class: "layout",
             id: "app-root",
@@ -393,23 +399,25 @@ fn App() -> Element {
                     show_settings.set(true);
                 },
                 on_delete_all: move |_| {
+                    let _ = db::delete_all_lessons();
                     lessons.write().clear();
                     completed.write().clear();
                     current_id.set(None);
+                    active_lesson.set(None);
                     home_open.set(true);
                 },
             }
 
             main {
                 id: "lesson-view",
-                if *home_open.read() || active_lesson.is_none() {
+                if *home_open.read() || active_lesson.read().is_none() {
                     Explore {
                         lessons: lessons,
-                        on_teach: move |t: String| do_teach(t, generating, status_message, settings, lessons, current_id, home_open, last_generated),
+                        on_teach: move |t: String| do_teach(t, generating, status_message, settings, lessons, current_id, home_open, last_generated, active_lesson),
                         generating: generating,
                         status_message: status_message,
                     }
-                } else if let Some(l) = active_lesson.clone() {
+                } else if let Some(l) = active_lesson.read().clone() {
                     LessonView {
                         lesson: l,
                         is_completed: is_curr_completed,
@@ -422,14 +430,14 @@ fn App() -> Element {
                         on_export_markdown: handle_export_markdown,
                         on_export_anki: handle_export_anki,
                         on_select_topic: move |topic: String| {
-                            do_teach(topic, generating, status_message, settings, lessons, current_id, home_open, last_generated);
+                            do_teach(topic, generating, status_message, settings, lessons, current_id, home_open, last_generated, active_lesson);
                         },
                     }
                 }
             }
 
             ChatPanel {
-                lesson: active_lesson,
+                lesson: active_lesson.read().clone(),
                 settings: settings,
                 has_any_lessons: !lessons.read().is_empty(),
             }
@@ -459,6 +467,7 @@ fn App() -> Element {
             lessons: lessons,
             completed: completed,
             on_save: move |new_settings: Settings| {
+                let _ = db::save_settings(&new_settings);
                 settings.set(new_settings);
                 show_settings.set(false);
             },
@@ -466,5 +475,3 @@ fn App() -> Element {
         }
     }
 }
-
-

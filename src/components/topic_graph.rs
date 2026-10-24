@@ -1,4 +1,4 @@
-use crate::state::Lesson;
+use crate::state::LessonMeta;
 use dioxus::prelude::*;
 use std::collections::{HashMap, HashSet};
 
@@ -77,7 +77,7 @@ fn close_dialog(mut open: Signal<bool>, on_close: Option<EventHandler<()>>) {
 #[component]
 pub fn TopicGraph(
     open: Signal<bool>,
-    lessons: Signal<Vec<Lesson>>,
+    lessons: Signal<Vec<LessonMeta>>,
     completed: Signal<Vec<String>>,
     on_select_lesson: EventHandler<String>,
     #[props(default)]
@@ -101,7 +101,7 @@ pub fn TopicGraph(
         let r = (130.0 + (count as f64) * 16.0).min(280.0);
         let vecs: Vec<HashMap<String, u32>> = all_lessons
             .iter()
-            .map(|l| word_vec(&format!("{} {} {}", l.title, l.summary, l.body)))
+            .map(|l| word_vec(&format!("{} {}", l.title, l.summary)))
             .collect();
 
         let mut computed_nodes = Vec::new();

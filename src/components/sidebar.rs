@@ -1,9 +1,9 @@
-use crate::state::Lesson;
+use crate::state::LessonMeta;
 use dioxus::prelude::*;
 
 #[component]
 pub fn Sidebar(
-    lessons: Signal<Vec<Lesson>>,
+    lessons: Signal<Vec<LessonMeta>>,
     current_id: Signal<Option<String>>,
     completed: Signal<Vec<String>>,
     search_query: Signal<String>,
@@ -25,7 +25,7 @@ pub fn Sidebar(
     let curr_id = current_id.read();
 
     // Filter lessons matching query in title, summary, or body
-    let filtered_lessons: Vec<(usize, &Lesson)> = all_lessons
+    let filtered_lessons: Vec<(usize, &LessonMeta)> = all_lessons
         .iter()
         .enumerate()
         .filter(|(_, l)| {
@@ -34,7 +34,6 @@ pub fn Sidebar(
             } else {
                 l.title.to_lowercase().contains(&query)
                     || l.summary.to_lowercase().contains(&query)
-                    || l.body.to_lowercase().contains(&query)
             }
         })
         .collect();

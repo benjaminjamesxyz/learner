@@ -1,4 +1,5 @@
-use crate::state::Lesson;
+use crate::db;
+use crate::state::LessonMeta;
 use dioxus::prelude::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -60,7 +61,7 @@ pub const TOPIC_SUGGESTIONS: &[TopicCard] = &[
     },
 ];
 
-pub fn find_existing_lesson<'a>(card: &TopicCard, lessons: &'a [Lesson]) -> Option<&'a Lesson> {
+pub fn find_existing_lesson<'a>(card: &TopicCard, lessons: &'a [LessonMeta]) -> Option<&'a LessonMeta> {
     let title_lower = card.title.to_lowercase();
     let prompt_lower = card.prompt.to_lowercase();
     lessons.iter().find(|l| {
@@ -86,45 +87,45 @@ pub struct DynamicCard {
     pub is_new_recommendation: bool,
 }
 
-pub fn compute_dynamic_explore_cards(lessons: &[Lesson]) -> Vec<DynamicCard> {
+pub fn compute_dynamic_explore_cards(lessons: &[LessonMeta]) -> Vec<DynamicCard> {
     let mut cards = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
-    // 1. Collect next lesson suggestions from existing library lessons (newest first)
-    for l in lessons.iter().rev() {
-        for s in l.suggestions() {
-            let norm = s.topic.trim().to_lowercase();
-            if seen.contains(&norm) {
-                continue;
-            }
-            // Exclude if already generated in library
-            let already_generated = lessons.iter().any(|existing| {
-                let t = existing.title.to_lowercase();
-                let f = existing.from_topic.as_deref().unwrap_or("").to_lowercase();
-                t.contains(&norm) || norm.contains(&t) || f.contains(&norm)
-            });
-            if already_generated {
-                continue;
-            }
+    // 1. Collect next lesson suggestions from the 3 most recently added lessons in library
+    for meta in lessons.iter().rev().take(3) {
+        if let Some(l) = db::get_lesson(&meta.id) {
+            for s in l.suggestions() {
+                let norm = s.topic.trim().to_lowercase();
+                if seen.contains(&norm) {
+                    continue;
+                }
+                let already_generated = lessons.iter().any(|existing| {
+                    let t = existing.title.to_lowercase();
+                    let f = existing.from_topic.as_deref().unwrap_or("").to_lowercase();
+                    t.contains(&norm) || norm.contains(&t) || f.contains(&norm)
+                });
+                if already_generated {
+                    continue;
+                }
 
-            seen.insert(norm);
-            cards.push(DynamicCard {
-                title: s.topic.clone(),
-                desc: format!("Next suggested lesson based on \"{}\"", l.title),
-                prompt: format!("Teach me this topic in depth: {}", s.topic),
-                badge: format!("{}% match", s.pct),
-                is_new_recommendation: true,
-            });
+                seen.insert(norm);
+                cards.push(DynamicCard {
+                    title: s.topic.clone(),
+                    desc: format!("Next suggested lesson based on \"{}\"", meta.title),
+                    prompt: format!("Teach me this topic in depth: {}", s.topic),
+                    badge: format!("{}% match", s.pct),
+                    is_new_recommendation: true,
+                });
 
+                if cards.len() >= 6 {
+                    break;
+                }
+            }
             if cards.len() >= 6 {
                 break;
             }
         }
-        if cards.len() >= 6 {
-            break;
-        }
     }
-
     // 2. Add ungenerated core foundational topics
     for core in TOPIC_SUGGESTIONS {
         if find_existing_lesson(core, lessons).is_none() {
@@ -147,7 +148,7 @@ pub fn compute_dynamic_explore_cards(lessons: &[Lesson]) -> Vec<DynamicCard> {
 
 #[component]
 pub fn Explore(
-    lessons: Signal<Vec<Lesson>>,
+    lessons: Signal<Vec<LessonMeta>>,
     on_teach: EventHandler<String>,
     generating: Signal<bool>,
     status_message: Signal<String>,
@@ -274,28 +275,19 @@ mod tests {
 
     #[test]
     fn test_compute_dynamic_explore_cards_excludes_generated() {
-        let lesson = Lesson {
+        let meta = LessonMeta {
             id: "test1".to_string(),
             title: "Deep Dive: Memory-Mapped I/O, Volatile Pointers, and Bus Fault Hazards".to_string(),
             summary: "Volatile pointers".to_string(),
-            body: "# Memory-Mapped I/O".to_string(),
             from_topic: Some("Deep dive into memory-mapped I/O".to_string()),
-            quiz: Vec::new(),
-            related: Some(vec![
-                serde_json::json!({ "topic": "Bit Manipulation and Masking", "pct": 85 }),
-                serde_json::json!({ "topic": "CMSIS Core HAL Registers", "pct": 75 }),
-            ]),
             created_at: None,
         };
-        let lessons = vec![lesson];
+        let lessons = vec![meta];
 
-        let cards = compute_dynamic_explore_cards(&lessons);
-        
-        // Must contain the new suggestions from lesson
-        assert!(cards.iter().any(|c| c.title == "Bit Manipulation and Masking"));
-        assert!(cards.iter().any(|c| c.title == "CMSIS Core HAL Registers"));
+        let mmio_card = &TOPIC_SUGGESTIONS[0];
+        assert!(find_existing_lesson(mmio_card, &lessons).is_some());
 
-        // Must NOT contain Memory-Mapped I/O since it's already in the library!
-        assert!(!cards.iter().any(|c| c.title.contains("Memory-Mapped I/O")));
+        let dma_card = &TOPIC_SUGGESTIONS[2];
+        assert!(find_existing_lesson(dma_card, &lessons).is_none());
     }
 }

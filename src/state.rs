@@ -29,6 +29,18 @@ pub struct Lesson {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LessonMeta {
+    pub id: String,
+    pub title: String,
+    pub summary: String,
+    #[serde(default)]
+    pub from_topic: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LessonSuggestion {
     pub topic: String,
     pub pct: u32,
@@ -66,6 +78,15 @@ impl Lesson {
             });
         }
         out
+    }
+    pub fn to_meta(&self) -> LessonMeta {
+        LessonMeta {
+            id: self.id.clone(),
+            title: self.title.clone(),
+            summary: self.summary.clone(),
+            from_topic: self.from_topic.clone(),
+            created_at: self.created_at,
+        }
     }
 }
 
@@ -142,7 +163,7 @@ pub fn app_data_dir() -> PathBuf {
 pub fn state_file_path() -> PathBuf {
     app_data_dir().join("state.json")
 }
-
+#[allow(dead_code)]
 pub fn load_state() -> StoredState {
     let path = state_file_path();
     if path.exists() {
@@ -167,7 +188,7 @@ pub fn load_state() -> StoredState {
         current_id: None,
     }
 }
-
+#[allow(dead_code)]
 pub fn save_state(state: &StoredState) -> Result<(), String> {
     let dir = app_data_dir();
     fs::create_dir_all(&dir).map_err(|e| format!("failed to create data dir: {e}"))?;

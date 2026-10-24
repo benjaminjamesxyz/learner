@@ -1,4 +1,4 @@
-use crate::state::{Lesson, Settings};
+use crate::state::{LessonMeta, Settings};
 use dioxus::prelude::*;
 
 fn close_dialog(mut open: Signal<bool>, on_close: Option<EventHandler<()>>) {
@@ -12,7 +12,7 @@ fn close_dialog(mut open: Signal<bool>, on_close: Option<EventHandler<()>>) {
 pub fn SettingsModal(
     open: Signal<bool>,
     settings: Signal<Settings>,
-    lessons: Signal<Vec<Lesson>>,
+    lessons: Signal<Vec<LessonMeta>>,
     completed: Signal<Vec<String>>,
     #[props(default)]
     on_save: Option<EventHandler<Settings>>,
@@ -95,28 +95,28 @@ pub fn SettingsModal(
     };
 
     let export_json = move |_| {
-        let ls = lessons.read().clone();
-        if ls.is_empty() {
-            test_result.set(("No lessons to export".to_string(), false));
-            return;
-        }
-        if let Ok(json_str) = serde_json::to_string_pretty(&ls) {
-            let js = format!(
-                r#"
-                const blob = new Blob([{:?}], {{ type: 'application/json;charset=utf-8' }});
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = 'embedded-systems-library.json';
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-                "#,
-                json_str
-            );
-            let _ = document::eval(&js);
-            test_result.set(("✓ Library backup exported".to_string(), true));
+        match crate::db::export_all_json() {
+            Ok(json_str) => {
+                let js = format!(
+                    r#"
+                    const blob = new Blob([{:?}], {{ type: 'application/json;charset=utf-8' }});
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'embedded-systems-library.json';
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                    "#,
+                    json_str
+                );
+                let _ = document::eval(&js);
+                test_result.set(("✓ Library backup exported".to_string(), true));
+            }
+            Err(_) => {
+                test_result.set(("No lessons to export".to_string(), false));
+            }
         }
     };
 
@@ -375,6 +375,7 @@ pub fn SettingsModal(
                         onclick: move |_| {
                             if *delete_all_armed.read() {
                                 delete_all_armed.set(false);
+                                let _ = crate::db::delete_all_lessons();
                                 lessons.write().clear();
                                 completed.write().clear();
                             } else {
