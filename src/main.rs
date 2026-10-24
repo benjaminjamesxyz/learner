@@ -407,7 +407,12 @@ fn App() -> Element {
                 id: "lesson-view",
                 if *home_open.read() || active_lesson.is_none() {
                     Explore {
+                        lessons: lessons,
                         on_teach: move |t: String| do_teach(t, generating, status_message, settings, lessons, current_id, home_open),
+                        on_select_lesson: move |id: String| {
+                            current_id.set(Some(id));
+                            home_open.set(false);
+                        },
                         generating: generating,
                         status_message: status_message,
                     }
