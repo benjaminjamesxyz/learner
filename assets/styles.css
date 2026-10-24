@@ -444,13 +444,22 @@ code[class*="language-"], pre[class*="language-"] { text-shadow: none; }
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 12px;
-  margin: 14px 0;
+  padding: 16px 20px;
+  margin: 16px 0;
   overflow-x: auto;
 }
-.wavedrom svg { max-width: 100%; height: auto; background: transparent; }
+.wavedrom svg {
+  max-width: 100%;
+  height: auto;
+  background: transparent;
+  display: block;
+  margin: 0 auto;
+}
 .wavedrom svg text, .wavedrom svg tspan {
-  font-family: "Noto Sans", "DejaVu Sans", "Liberation Sans", sans-serif !important;
+  font-family: "JetBrains Mono", "GeistMono NF", "DejaVu Sans Mono", monospace !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.015em;
 }
 .diagram-error-card {
   background: var(--surface);
