@@ -77,12 +77,78 @@ pub fn find_existing_lesson<'a>(card: &TopicCard, lessons: &'a [Lesson]) -> Opti
     })
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct DynamicCard {
+    pub title: String,
+    pub desc: String,
+    pub prompt: String,
+    pub badge: String,
+    pub is_new_recommendation: bool,
+}
+
+pub fn compute_dynamic_explore_cards(lessons: &[Lesson]) -> Vec<DynamicCard> {
+    let mut cards = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    // 1. Collect next lesson suggestions from existing library lessons (newest first)
+    for l in lessons.iter().rev() {
+        for s in l.suggestions() {
+            let norm = s.topic.trim().to_lowercase();
+            if seen.contains(&norm) {
+                continue;
+            }
+            // Exclude if already generated in library
+            let already_generated = lessons.iter().any(|existing| {
+                let t = existing.title.to_lowercase();
+                let f = existing.from_topic.as_deref().unwrap_or("").to_lowercase();
+                t.contains(&norm) || norm.contains(&t) || f.contains(&norm)
+            });
+            if already_generated {
+                continue;
+            }
+
+            seen.insert(norm);
+            cards.push(DynamicCard {
+                title: s.topic.clone(),
+                desc: format!("Next suggested lesson based on \"{}\"", l.title),
+                prompt: format!("Teach me this topic in depth: {}", s.topic),
+                badge: format!("{}% match", s.pct),
+                is_new_recommendation: true,
+            });
+
+            if cards.len() >= 6 {
+                break;
+            }
+        }
+        if cards.len() >= 6 {
+            break;
+        }
+    }
+
+    // 2. Add ungenerated core foundational topics
+    for core in TOPIC_SUGGESTIONS {
+        if find_existing_lesson(core, lessons).is_none() {
+            let norm = core.title.trim().to_lowercase();
+            if !seen.contains(&norm) {
+                seen.insert(norm);
+                cards.push(DynamicCard {
+                    title: core.title.to_string(),
+                    desc: core.desc.to_string(),
+                    prompt: core.prompt.to_string(),
+                    badge: "Core topic".to_string(),
+                    is_new_recommendation: false,
+                });
+            }
+        }
+    }
+
+    cards
+}
+
 #[component]
 pub fn Explore(
     lessons: Signal<Vec<Lesson>>,
-    mut last_generated: Signal<Option<Lesson>>,
     on_teach: EventHandler<String>,
-    on_select_lesson: EventHandler<String>,
     generating: Signal<bool>,
     status_message: Signal<String>,
 ) -> Element {
@@ -91,6 +157,8 @@ pub fn Explore(
     let is_busy = *generating.read();
     let status = status_message.read().clone();
     let current_lessons = lessons.read().clone();
+
+    let dynamic_cards = compute_dynamic_explore_cards(&current_lessons);
 
     rsx! {
         div {
@@ -127,140 +195,51 @@ pub fn Explore(
                 }
             }
 
-            // If a lesson was just generated, show its next lesson suggestions card!
-            if let Some(new_l) = last_generated.read().clone() {
-                div {
-                    class: "gen-completed-card",
-                    style: "margin-top: 24px; padding: 18px 20px; background: var(--surface); border: 1px solid var(--accent); border-radius: 10px; text-align: left;",
-
+            // Next lesson suggestions grid (always fresh, ungenerated cards)
+            div {
+                style: "display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 24px; text-align: left;",
+                if dynamic_cards.is_empty() {
                     div {
-                        style: "display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;",
-                        span {
-                            style: "font-size: 11px; font-weight: 600; background: rgba(79, 163, 255, 0.15); color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 3px 8px;",
-                            "✓ New Lesson Ready"
-                        }
-                        button {
-                            r#type: "button",
-                            class: "ghost",
-                            style: "font-size: 11px; padding: 2px 8px; color: var(--muted);",
-                            onclick: move |_| last_generated.set(None),
-                            "View all starter topics ✕"
-                        }
-                    }
-
-                    h3 {
-                        style: "margin: 0 0 6px 0; font-size: 17px; color: var(--fg);",
-                        "{new_l.title}"
-                    }
-                    p {
-                        class: "hint",
-                        style: "margin: 0 0 14px 0; font-size: 13px;",
-                        "{new_l.summary}"
-                    }
-
-                    button {
-                        r#type: "button",
-                        class: "btn-primary",
-                        style: "margin-bottom: 18px; padding: 7px 16px; font-size: 13px;",
-                        onclick: {
-                            let lid = new_l.id.clone();
-                            move |_| on_select_lesson.call(lid.clone())
-                        },
-                        "Read \"{new_l.title}\" →"
-                    }
-
-                    // Next Lesson Suggestions section
-                    div {
-                        style: "border-top: 1px solid var(--border); padding-top: 14px;",
+                        class: "gen-completed-card",
+                        style: "grid-column: 1 / -1; padding: 20px; background: var(--surface); border: 1px solid var(--success); border-radius: 8px; text-align: center;",
                         div {
-                            style: "display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;",
-                            h4 {
-                                style: "margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em;",
-                                "Next Lessons to Explore on this Topic:"
-                            }
-                        }
-
-                        div {
-                            style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;",
-                            for sugg in new_l.suggestions() {
-                                {
-                                    let prompt_text = format!("Teach me this topic in depth: {}", sugg.topic);
-                                    rsx! {
-                                        div {
-                                            key: "{sugg.topic}",
-                                            class: "related-item",
-                                            style: "display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; transition: all 0.15s;",
-                                            onclick: move |_| {
-                                                if !*generating.read() {
-                                                    on_teach.call(prompt_text.clone());
-                                                }
-                                            },
-                                            div {
-                                                style: "display: flex; align-items: center; justify-content: space-between; gap: 6px;",
-                                                span {
-                                                    style: "font-weight: 600; font-size: 13px; color: var(--accent); flex: 1;",
-                                                    "{sugg.topic}"
-                                                }
-                                                span {
-                                                    style: "font-size: 10px; font-weight: 600; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; white-space: nowrap;",
-                                                    "{sugg.pct}% match"
-                                                }
-                                            }
-                                            div {
-                                                style: "font-size: 11.5px; color: var(--muted); margin-top: auto; display: flex; align-items: center; gap: 4px;",
-                                                "Generate this lesson →"
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            style: "color: var(--success); font-weight: 600; font-size: 14px;",
+                            "✓ All curriculum topics generated! Ask any custom question above to explore new areas."
                         }
                     }
-                }
-            } else {
-                div {
-                    style: "display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-top: 24px; text-align: left;",
-                    for card in TOPIC_SUGGESTIONS.iter() {
+                } else {
+                    for card in dynamic_cards {
                         {
-                            let matched_lesson = find_existing_lesson(card, &current_lessons);
-                            let is_in_lib = matched_lesson.is_some();
-                            let matched_id = matched_lesson.map(|l| l.id.clone());
-                            let card_prompt = card.prompt.to_string();
-
+                            let prompt_text = card.prompt.clone();
+                            let is_new = card.is_new_recommendation;
                             rsx! {
                                 div {
                                     key: "{card.title}",
-                                    class: if is_in_lib { "related-item in-library" } else { "related-item" },
-                                    style: if is_in_lib {
-                                        "display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--success); border-radius: 8px; cursor: pointer; transition: all 0.15s;"
+                                    class: "related-item",
+                                    style: if is_new {
+                                        "display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--accent); border-radius: 8px; cursor: pointer; transition: all 0.15s;"
                                     } else {
                                         "display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; transition: all 0.15s;"
                                     },
                                     onclick: move |_| {
                                         if !*generating.read() {
-                                            if let Some(lid) = matched_id.clone() {
-                                                on_select_lesson.call(lid);
-                                            } else {
-                                                input_text.set(card_prompt.clone());
-                                                on_teach.call(card_prompt.clone());
-                                            }
+                                            input_text.set(prompt_text.clone());
+                                            on_teach.call(prompt_text.clone());
                                         }
                                     },
                                     div {
                                         style: "display: flex; align-items: center; justify-content: space-between; gap: 8px;",
                                         span {
-                                            style: if is_in_lib {
-                                                "font-weight: 600; font-size: 14px; color: var(--success);"
-                                            } else {
-                                                "font-weight: 600; font-size: 14px; color: var(--accent);"
-                                            },
+                                            style: "font-weight: 600; font-size: 14px; color: var(--accent); flex: 1;",
                                             "{card.title}"
                                         }
-                                        if is_in_lib {
-                                            span {
-                                                style: "font-size: 10.5px; font-weight: 600; background: rgba(63, 206, 122, 0.12); color: var(--success); border: 1px solid var(--success); border-radius: 4px; padding: 2px 6px; white-space: nowrap;",
-                                                "✓ In library"
-                                            }
+                                        span {
+                                            style: if is_new {
+                                                "font-size: 10px; font-weight: 600; color: var(--accent); background: rgba(79, 163, 255, 0.12); border: 1px solid var(--accent); border-radius: 4px; padding: 2px 6px; white-space: nowrap;"
+                                            } else {
+                                                "font-size: 10px; font-weight: 600; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px; white-space: nowrap;"
+                                            },
+                                            "{card.badge}"
                                         }
                                     }
                                     div {
@@ -268,16 +247,8 @@ pub fn Explore(
                                         "{card.desc}"
                                     }
                                     div {
-                                        style: if is_in_lib {
-                                            "font-size: 12px; font-weight: 500; color: var(--success); margin-top: 4px; display: flex; align-items: center; gap: 4px;"
-                                        } else {
-                                            "font-size: 12px; font-weight: 500; color: var(--accent); margin-top: 4px; display: flex; align-items: center; gap: 4px;"
-                                        },
-                                        if is_in_lib {
-                                            "Read lesson →"
-                                        } else {
-                                            "Teach me →"
-                                        }
+                                        style: "font-size: 12px; font-weight: 500; color: var(--accent); margin-top: 4px; display: flex; align-items: center; gap: 4px;",
+                                        "Generate lesson →"
                                     }
                                 }
                             }
@@ -302,7 +273,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_find_existing_lesson_matches() {
+    fn test_compute_dynamic_explore_cards_excludes_generated() {
         let lesson = Lesson {
             id: "test1".to_string(),
             title: "Deep Dive: Memory-Mapped I/O, Volatile Pointers, and Bus Fault Hazards".to_string(),
@@ -310,17 +281,21 @@ mod tests {
             body: "# Memory-Mapped I/O".to_string(),
             from_topic: Some("Deep dive into memory-mapped I/O".to_string()),
             quiz: Vec::new(),
-            related: None,
+            related: Some(vec![
+                serde_json::json!({ "topic": "Bit Manipulation and Masking", "pct": 85 }),
+                serde_json::json!({ "topic": "CMSIS Core HAL Registers", "pct": 75 }),
+            ]),
             created_at: None,
         };
         let lessons = vec![lesson];
 
-        let mmio_card = &TOPIC_SUGGESTIONS[0];
-        assert_eq!(mmio_card.title, "Memory-Mapped I/O");
-        assert!(find_existing_lesson(mmio_card, &lessons).is_some());
+        let cards = compute_dynamic_explore_cards(&lessons);
+        
+        // Must contain the new suggestions from lesson
+        assert!(cards.iter().any(|c| c.title == "Bit Manipulation and Masking"));
+        assert!(cards.iter().any(|c| c.title == "CMSIS Core HAL Registers"));
 
-        let dma_card = &TOPIC_SUGGESTIONS[2];
-        assert_eq!(dma_card.title, "Direct Memory Access (DMA)");
-        assert!(find_existing_lesson(dma_card, &lessons).is_none());
+        // Must NOT contain Memory-Mapped I/O since it's already in the library!
+        assert!(!cards.iter().any(|c| c.title.contains("Memory-Mapped I/O")));
     }
 }
