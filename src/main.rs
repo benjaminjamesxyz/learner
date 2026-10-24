@@ -139,6 +139,7 @@ fn App() -> Element {
     let mut show_playground = use_signal(|| false);
     let mut show_graph = use_signal(|| false);
     let mut show_settings = use_signal(|| false);
+    let mut show_flashcards = use_signal(|| false);
     let last_generated = use_signal(|| None::<Lesson>);
 
     let generating = use_signal(|| false);
@@ -504,6 +505,9 @@ fn App() -> Element {
                         on_delete: handle_delete_current,
                         on_export_markdown: handle_export_markdown,
                         on_export_anki: handle_export_anki,
+                        on_flashcards: move |_| {
+                            show_flashcards.set(true);
+                        },
                         on_home: move |_| {
                             home_open.set(true);
                         },
@@ -525,6 +529,15 @@ fn App() -> Element {
         Bitfield {
             open: show_playground,
             on_close: move |_| show_playground.set(false),
+        }
+
+        if show_flashcards() {
+            if let Some(l) = active_lesson.read().clone() {
+                FlashcardView {
+                    lesson: l,
+                    on_close: move |_| show_flashcards.set(false),
+                }
+            }
         }
 
         TopicGraph {

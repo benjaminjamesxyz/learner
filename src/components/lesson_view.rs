@@ -16,6 +16,8 @@ pub fn LessonView(
     on_export_markdown: EventHandler<()>,
     on_export_anki: EventHandler<()>,
     #[props(default)]
+    on_flashcards: Option<EventHandler<()>>,
+    #[props(default)]
     on_select_topic: Option<EventHandler<String>>,
     #[props(default)]
     on_home: Option<EventHandler<()>>,
@@ -83,6 +85,17 @@ pub fn LessonView(
                 }
                 div {
                     class: "lesson-actions",
+                    button {
+                        id: "btn-flashcards",
+                        class: "ghost",
+                        title: "Review this lesson as flashcards",
+                        onclick: move |_| {
+                            if let Some(h) = &on_flashcards {
+                                h(());
+                            }
+                        },
+                        "⚡ Flashcards"
+                    }
                     button {
                         id: "btn-export-md",
                         class: "ghost",
