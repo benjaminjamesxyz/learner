@@ -493,6 +493,13 @@ fn App() -> Element {
                         generating: generating,
                         status_message: status_message,
                     }
+                } else if *show_flashcards.read() {
+                    if let Some(l) = active_lesson.read().clone() {
+                        FlashcardView {
+                            lesson: l,
+                            on_close: move |_| show_flashcards.set(false),
+                        }
+                    }
                 } else if let Some(l) = active_lesson.read().clone() {
                     LessonView {
                         lesson: l,
@@ -529,15 +536,6 @@ fn App() -> Element {
         Bitfield {
             open: show_playground,
             on_close: move |_| show_playground.set(false),
-        }
-
-        if show_flashcards() {
-            if let Some(l) = active_lesson.read().clone() {
-                FlashcardView {
-                    lesson: l,
-                    on_close: move |_| show_flashcards.set(false),
-                }
-            }
         }
 
         TopicGraph {
