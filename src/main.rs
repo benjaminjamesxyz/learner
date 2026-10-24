@@ -42,6 +42,7 @@ fn main() {
                 .with_title("Embedded Systems Learner")
                 .with_inner_size(LogicalSize::new(1280.0, 800.0)),
         )
+        .with_menu(None)
         .with_custom_head(build_custom_head());
 
     dioxus::LaunchBuilder::desktop().with_cfg(cfg).launch(App);
