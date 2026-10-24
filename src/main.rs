@@ -55,6 +55,7 @@ fn do_teach(
     mut lessons: Signal<Vec<Lesson>>,
     mut current_id: Signal<Option<String>>,
     mut home_open: Signal<bool>,
+    mut last_generated: Signal<Option<Lesson>>,
 ) {
     if *generating.read() {
         return;
@@ -90,6 +91,7 @@ fn do_teach(
                 match state::parse_lesson_response(&reply, &topic) {
                     Ok(new_lesson) => {
                         let new_id = new_lesson.id.clone();
+                        last_generated.set(Some(new_lesson.clone()));
                         lessons.write().push(new_lesson);
                         current_id.set(Some(new_id));
                         home_open.set(false);
@@ -112,7 +114,8 @@ fn do_teach(
 #[component]
 fn App() -> Element {
     let stored = state::load_state();
-    let initial_current = stored.current_id.or_else(|| stored.lessons.first().map(|l| l.id.clone()));
+    let first_lesson = stored.lessons.first().cloned();
+    let initial_current = stored.current_id.or_else(|| first_lesson.as_ref().map(|l| l.id.clone()));
 
     let mut lessons = use_signal(|| stored.lessons);
     let mut completed = use_signal(|| stored.completed);
@@ -124,6 +127,7 @@ fn App() -> Element {
     let mut show_playground = use_signal(|| false);
     let mut show_graph = use_signal(|| false);
     let mut show_settings = use_signal(|| false);
+    let last_generated = use_signal(|| None::<Lesson>);
 
     let generating = use_signal(|| false);
     let status_message = use_signal(String::new);
@@ -408,7 +412,8 @@ fn App() -> Element {
                 if *home_open.read() || active_lesson.is_none() {
                     Explore {
                         lessons: lessons,
-                        on_teach: move |t: String| do_teach(t, generating, status_message, settings, lessons, current_id, home_open),
+                        last_generated: last_generated,
+                        on_teach: move |t: String| do_teach(t, generating, status_message, settings, lessons, current_id, home_open, last_generated),
                         on_select_lesson: move |id: String| {
                             current_id.set(Some(id));
                             home_open.set(false);
@@ -429,7 +434,7 @@ fn App() -> Element {
                         on_export_markdown: handle_export_markdown,
                         on_export_anki: handle_export_anki,
                         on_select_topic: move |topic: String| {
-                            do_teach(topic, generating, status_message, settings, lessons, current_id, home_open);
+                            do_teach(topic, generating, status_message, settings, lessons, current_id, home_open, last_generated);
                         },
                     }
                 }

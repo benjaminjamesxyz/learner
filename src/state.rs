@@ -29,6 +29,47 @@ pub struct Lesson {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LessonSuggestion {
+    pub topic: String,
+    pub pct: u32,
+}
+
+impl Lesson {
+    pub fn suggestions(&self) -> Vec<LessonSuggestion> {
+        let mut out = Vec::new();
+        if let Some(arr) = &self.related {
+            for v in arr {
+                let topic = v["topic"]
+                    .as_str()
+                    .or_else(|| v["title"].as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let pct = v["pct"].as_u64().unwrap_or(80) as u32;
+                if !topic.is_empty() {
+                    out.push(LessonSuggestion { topic, pct });
+                }
+            }
+        }
+        if out.is_empty() {
+            out.push(LessonSuggestion {
+                topic: format!("Hardware Register Integration for {}", self.title),
+                pct: 85,
+            });
+            out.push(LessonSuggestion {
+                topic: format!("Interrupt and Concurrency Hazards in {}", self.title),
+                pct: 75,
+            });
+            out.push(LessonSuggestion {
+                topic: format!("Debugging and Hardware Gotchas in {}", self.title),
+                pct: 65,
+            });
+        }
+        out
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     #[serde(default = "default_provider")]

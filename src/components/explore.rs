@@ -80,6 +80,7 @@ pub fn find_existing_lesson<'a>(card: &TopicCard, lessons: &'a [Lesson]) -> Opti
 #[component]
 pub fn Explore(
     lessons: Signal<Vec<Lesson>>,
+    mut last_generated: Signal<Option<Lesson>>,
     on_teach: EventHandler<String>,
     on_select_lesson: EventHandler<String>,
     generating: Signal<bool>,
@@ -126,66 +127,157 @@ pub fn Explore(
                 }
             }
 
-            // Unified topic suggestion cards grid
-            div {
-                style: "display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-top: 24px; text-align: left;",
-                for card in TOPIC_SUGGESTIONS.iter() {
-                    {
-                        let matched_lesson = find_existing_lesson(card, &current_lessons);
-                        let is_in_lib = matched_lesson.is_some();
-                        let matched_id = matched_lesson.map(|l| l.id.clone());
-                        let card_prompt = card.prompt.to_string();
+            // If a lesson was just generated, show its next lesson suggestions card!
+            if let Some(new_l) = last_generated.read().clone() {
+                div {
+                    class: "gen-completed-card",
+                    style: "margin-top: 24px; padding: 18px 20px; background: var(--surface); border: 1px solid var(--accent); border-radius: 10px; text-align: left;",
 
-                        rsx! {
-                            div {
-                                key: "{card.title}",
-                                class: if is_in_lib { "related-item in-library" } else { "related-item" },
-                                style: if is_in_lib {
-                                    "display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--success); border-radius: 8px; cursor: pointer; transition: all 0.15s;"
-                                } else {
-                                    "display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; transition: all 0.15s;"
-                                },
-                                onclick: move |_| {
-                                    if !*generating.read() {
-                                        if let Some(lid) = matched_id.clone() {
-                                            on_select_lesson.call(lid);
-                                        } else {
-                                            input_text.set(card_prompt.clone());
-                                            on_teach.call(card_prompt.clone());
-                                        }
-                                    }
-                                },
-                                div {
-                                    style: "display: flex; align-items: center; justify-content: space-between; gap: 8px;",
-                                    span {
-                                        style: if is_in_lib {
-                                            "font-weight: 600; font-size: 14px; color: var(--success);"
-                                        } else {
-                                            "font-weight: 600; font-size: 14px; color: var(--accent);"
-                                        },
-                                        "{card.title}"
-                                    }
-                                    if is_in_lib {
-                                        span {
-                                            style: "font-size: 10.5px; font-weight: 600; background: rgba(63, 206, 122, 0.12); color: var(--success); border: 1px solid var(--success); border-radius: 4px; padding: 2px 6px; white-space: nowrap;",
-                                            "✓ In library"
+                    div {
+                        style: "display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;",
+                        span {
+                            style: "font-size: 11px; font-weight: 600; background: rgba(79, 163, 255, 0.15); color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 3px 8px;",
+                            "✓ New Lesson Ready"
+                        }
+                        button {
+                            r#type: "button",
+                            class: "ghost",
+                            style: "font-size: 11px; padding: 2px 8px; color: var(--muted);",
+                            onclick: move |_| last_generated.set(None),
+                            "View all starter topics ✕"
+                        }
+                    }
+
+                    h3 {
+                        style: "margin: 0 0 6px 0; font-size: 17px; color: var(--fg);",
+                        "{new_l.title}"
+                    }
+                    p {
+                        class: "hint",
+                        style: "margin: 0 0 14px 0; font-size: 13px;",
+                        "{new_l.summary}"
+                    }
+
+                    button {
+                        r#type: "button",
+                        class: "btn-primary",
+                        style: "margin-bottom: 18px; padding: 7px 16px; font-size: 13px;",
+                        onclick: {
+                            let lid = new_l.id.clone();
+                            move |_| on_select_lesson.call(lid.clone())
+                        },
+                        "Read \"{new_l.title}\" →"
+                    }
+
+                    // Next Lesson Suggestions section
+                    div {
+                        style: "border-top: 1px solid var(--border); padding-top: 14px;",
+                        div {
+                            style: "display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;",
+                            h4 {
+                                style: "margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em;",
+                                "Next Lessons to Explore on this Topic:"
+                            }
+                        }
+
+                        div {
+                            style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;",
+                            for sugg in new_l.suggestions() {
+                                {
+                                    let prompt_text = format!("Teach me this topic in depth: {}", sugg.topic);
+                                    rsx! {
+                                        div {
+                                            key: "{sugg.topic}",
+                                            class: "related-item",
+                                            style: "display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; transition: all 0.15s;",
+                                            onclick: move |_| {
+                                                if !*generating.read() {
+                                                    on_teach.call(prompt_text.clone());
+                                                }
+                                            },
+                                            div {
+                                                style: "display: flex; align-items: center; justify-content: space-between; gap: 6px;",
+                                                span {
+                                                    style: "font-weight: 600; font-size: 13px; color: var(--accent); flex: 1;",
+                                                    "{sugg.topic}"
+                                                }
+                                                span {
+                                                    style: "font-size: 10px; font-weight: 600; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; white-space: nowrap;",
+                                                    "{sugg.pct}% match"
+                                                }
+                                            }
+                                            div {
+                                                style: "font-size: 11.5px; color: var(--muted); margin-top: auto; display: flex; align-items: center; gap: 4px;",
+                                                "Generate this lesson →"
+                                            }
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            } else {
+                div {
+                    style: "display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-top: 24px; text-align: left;",
+                    for card in TOPIC_SUGGESTIONS.iter() {
+                        {
+                            let matched_lesson = find_existing_lesson(card, &current_lessons);
+                            let is_in_lib = matched_lesson.is_some();
+                            let matched_id = matched_lesson.map(|l| l.id.clone());
+                            let card_prompt = card.prompt.to_string();
+
+                            rsx! {
                                 div {
-                                    style: "font-size: 12px; color: var(--muted); line-height: 1.45; flex: 1;",
-                                    "{card.desc}"
-                                }
-                                div {
+                                    key: "{card.title}",
+                                    class: if is_in_lib { "related-item in-library" } else { "related-item" },
                                     style: if is_in_lib {
-                                        "font-size: 12px; font-weight: 500; color: var(--success); margin-top: 4px; display: flex; align-items: center; gap: 4px;"
+                                        "display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--success); border-radius: 8px; cursor: pointer; transition: all 0.15s;"
                                     } else {
-                                        "font-size: 12px; font-weight: 500; color: var(--accent); margin-top: 4px; display: flex; align-items: center; gap: 4px;"
+                                        "display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; transition: all 0.15s;"
                                     },
-                                    if is_in_lib {
-                                        "Read lesson →"
-                                    } else {
-                                        "Teach me →"
+                                    onclick: move |_| {
+                                        if !*generating.read() {
+                                            if let Some(lid) = matched_id.clone() {
+                                                on_select_lesson.call(lid);
+                                            } else {
+                                                input_text.set(card_prompt.clone());
+                                                on_teach.call(card_prompt.clone());
+                                            }
+                                        }
+                                    },
+                                    div {
+                                        style: "display: flex; align-items: center; justify-content: space-between; gap: 8px;",
+                                        span {
+                                            style: if is_in_lib {
+                                                "font-weight: 600; font-size: 14px; color: var(--success);"
+                                            } else {
+                                                "font-weight: 600; font-size: 14px; color: var(--accent);"
+                                            },
+                                            "{card.title}"
+                                        }
+                                        if is_in_lib {
+                                            span {
+                                                style: "font-size: 10.5px; font-weight: 600; background: rgba(63, 206, 122, 0.12); color: var(--success); border: 1px solid var(--success); border-radius: 4px; padding: 2px 6px; white-space: nowrap;",
+                                                "✓ In library"
+                                            }
+                                        }
+                                    }
+                                    div {
+                                        style: "font-size: 12px; color: var(--muted); line-height: 1.45; flex: 1;",
+                                        "{card.desc}"
+                                    }
+                                    div {
+                                        style: if is_in_lib {
+                                            "font-size: 12px; font-weight: 500; color: var(--success); margin-top: 4px; display: flex; align-items: center; gap: 4px;"
+                                        } else {
+                                            "font-size: 12px; font-weight: 500; color: var(--accent); margin-top: 4px; display: flex; align-items: center; gap: 4px;"
+                                        },
+                                        if is_in_lib {
+                                            "Read lesson →"
+                                        } else {
+                                            "Teach me →"
+                                        }
                                     }
                                 }
                             }
