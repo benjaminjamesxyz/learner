@@ -10,9 +10,11 @@ pub fn Sidebar(
     home_open: Signal<bool>,
     on_delete: EventHandler<String>,
     on_new_topic: EventHandler<()>,
+    #[props(default)]
+    on_delete_all: Option<EventHandler<()>>,
 ) -> Element {
     let mut delete_arm_id = use_signal(|| None::<String>);
-
+    let mut delete_all_armed = use_signal(|| false);
     let all_lessons = lessons.read();
     let query = search_query.read().trim().to_lowercase();
     let completed_ids = completed.read();
@@ -136,6 +138,33 @@ pub fn Sidebar(
                                         if is_armed { "Sure?" } else { "×" }
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(handler) = on_delete_all {
+                if !all_lessons.is_empty() {
+                    div {
+                        class: "sidebar-footer",
+                        style: "padding: 8px 10px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; margin-top: auto;",
+                        button {
+                            r#type: "button",
+                            id: "btn-delete-all-lessons",
+                            class: "ghost danger",
+                            style: "font-size: 11px; padding: 4px 8px; border-radius: 4px;",
+                            onclick: move |_| {
+                                if *delete_all_armed.read() {
+                                    delete_all_armed.set(false);
+                                    handler.call(());
+                                } else {
+                                    delete_all_armed.set(true);
+                                }
+                            },
+                            if *delete_all_armed.read() {
+                                "Sure? Delete all {total_count} lessons"
+                            } else {
+                                "🗑 Delete all lessons"
                             }
                         }
                     }

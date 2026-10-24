@@ -28,6 +28,7 @@ pub fn SettingsModal(
     let mut gcp_project = use_signal(|| initial.gcp_project.clone());
     let mut font = use_signal(|| initial.font.clone());
 
+    let mut delete_all_armed = use_signal(|| false);
     let mut ag_status_text = use_signal(|| "Checking…".to_string());
     let mut ag_logged_in = use_signal(|| false);
     let mut ag_is_omp = use_signal(|| false);
@@ -366,6 +367,25 @@ pub fn SettingsModal(
                         class: "ghost danger",
                         onclick: reset_progress,
                         "Reset progress"
+                    }
+                    button {
+                        r#type: "button",
+                        id: "btn-settings-delete-all",
+                        class: "ghost danger",
+                        onclick: move |_| {
+                            if *delete_all_armed.read() {
+                                delete_all_armed.set(false);
+                                lessons.write().clear();
+                                completed.write().clear();
+                            } else {
+                                delete_all_armed.set(true);
+                            }
+                        },
+                        if *delete_all_armed.read() {
+                            "Sure? Delete all lessons"
+                        } else {
+                            "Delete all lessons"
+                        }
                     }
                     button {
                         r#type: "submit",

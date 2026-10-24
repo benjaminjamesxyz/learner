@@ -395,6 +395,12 @@ fn App() -> Element {
                 on_new_topic: move |_| {
                     home_open.set(true);
                 },
+                on_delete_all: move |_| {
+                    lessons.write().clear();
+                    completed.write().clear();
+                    current_id.set(None);
+                    home_open.set(true);
+                },
             }
 
             main {
