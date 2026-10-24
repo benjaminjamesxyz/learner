@@ -204,24 +204,23 @@ fn App() -> Element {
         });
     });
 
-    // Auto-save state whenever lessons, completed, or settings change
-    use_effect(move || {
-        let s = StoredState {
-            lessons: lessons.read().clone(),
-            completed: completed.read().clone(),
-            settings: settings.read().clone(),
-            current_id: current_id.read().clone(),
+    // Auto-save state strictly when lessons, completed, settings, or current_id change
+    use_effect(use_reactive((&lessons, &completed, &settings, &current_id), move |(l, c, s, id)| {
+        let state_to_save = StoredState {
+            lessons: l(),
+            completed: c(),
+            settings: s(),
+            current_id: id(),
         };
-        let _ = state::save_state(&s);
-    });
+        let _ = state::save_state(&state_to_save);
+    }));
 
+    let curr_id_read = current_id.read();
 
-    let curr_id_opt = current_id.read().clone();
-
-    // Determine active lesson
-    let active_index = curr_id_opt
-        .as_ref()
-        .and_then(|id| lessons.read().iter().position(|l| &l.id == id));
+    // Determine active lesson without cloning
+    let active_index = curr_id_read
+        .as_deref()
+        .and_then(|id| lessons.read().iter().position(|l| l.id == id));
     let active_lesson = active_index.and_then(|idx| lessons.read().get(idx).cloned());
 
     let has_prev = active_index.map(|idx| idx > 0).unwrap_or(false);
@@ -229,9 +228,9 @@ fn App() -> Element {
         .map(|idx| idx + 1 < lessons.read().len())
         .unwrap_or(false);
 
-    let is_curr_completed = curr_id_opt
-        .as_ref()
-        .map(|id| completed.read().contains(id))
+    let is_curr_completed = curr_id_read
+        .as_deref()
+        .map(|id| completed.read().iter().any(|c| c == id))
         .unwrap_or(false);
 
     // Actions

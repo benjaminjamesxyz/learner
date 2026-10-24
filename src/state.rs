@@ -147,7 +147,11 @@ pub fn load_state() -> StoredState {
     let path = state_file_path();
     if path.exists() {
         if let Ok(bytes) = fs::read(&path) {
-            if let Ok(stored) = serde_json::from_slice::<StoredState>(&bytes) {
+            if let Ok(mut stored) = serde_json::from_slice::<StoredState>(&bytes) {
+                if stored.lessons.is_empty() {
+                    let seed_json = include_str!("../assets/lessons.json");
+                    stored.lessons = serde_json::from_str(seed_json).unwrap_or_default();
+                }
                 return stored;
             }
         }

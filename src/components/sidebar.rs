@@ -25,7 +25,7 @@ pub fn Sidebar(
     let curr_id = current_id.read();
 
     // Filter lessons matching query in title, summary, or body
-    let filtered_lessons: Vec<(usize, Lesson)> = all_lessons
+    let filtered_lessons: Vec<(usize, &Lesson)> = all_lessons
         .iter()
         .enumerate()
         .filter(|(_, l)| {
@@ -37,7 +37,6 @@ pub fn Sidebar(
                     || l.body.to_lowercase().contains(&query)
             }
         })
-        .map(|(i, l)| (i, l.clone()))
         .collect();
 
     // Completed count of existing lessons
