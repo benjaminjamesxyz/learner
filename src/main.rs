@@ -68,11 +68,29 @@ struct TeachCtx {
     active_lesson: Signal<Option<Lesson>>,
 }
 
+/// Live elapsed-seconds ticker for the status line while `generating` is true.
+/// Spawns a loop that self-terminates when the generation gate clears.
+fn spawn_progress_ticker(generating: Signal<bool>, mut status_message: Signal<String>, base: String) {
+    spawn(async move {
+        let mut elapsed = 0u64;
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            elapsed += 2;
+            if !*generating.read() {
+                break;
+            }
+            status_message.set(format!("{base} — {elapsed}s elapsed"));
+        }
+    });
+}
+
 fn do_teach(ctx: &TeachCtx, topic: String) {
     let mut generating = ctx.generating;
     let mut status_message = ctx.status_message;
     generating.set(true);
-    status_message.set(format!("Generating lesson on '{}'...", topic));
+    let base = format!("Generating lesson on '{}'", topic);
+    status_message.set(format!("{base}..."));
+    spawn_progress_ticker(generating, status_message, base);
 
     teach_spawn(ctx, topic, true);
 }
@@ -148,8 +166,10 @@ fn do_suggest(
     let mut generating = ctx.generating;
     let mut status_message = ctx.status_message;
     generating.set(true);
-    status_message.set(format!("Planning lessons for '{}'...", question));
+    let base = format!("Planning lessons for '{}'", question);
+    status_message.set(format!("{base}..."));
     suggestions.set(Vec::new());
+    spawn_progress_ticker(generating, status_message, base);
 
     let s = ctx.settings.read().clone();
     spawn(async move {
@@ -199,10 +219,9 @@ fn do_generate_all(ctx: &TeachCtx, topics: &[String]) {
     let mut status_message = ctx.status_message;
     let lessons = ctx.lessons;
     generating.set(true);
-    status_message.set(format!(
-        "Generating {} lessons in parallel...",
-        topics.len()
-    ));
+    let base = format!("Generating {} lessons in parallel", topics.len());
+    status_message.set(format!("{base}..."));
+    spawn_progress_ticker(generating, status_message, base);
 
     let pending = Arc::new(AtomicUsize::new(topics.len()));
     for topic in topics {

@@ -575,7 +575,11 @@ pub async fn ai_chat(
         base_url
     };
     let url = resolve_openai_url(effective);
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .timeout(std::time::Duration::from_secs(240))
+        .build()
+        .map_err(|e| format!("client build failed: {e}"))?;
     let mut req = client
         .post(&url)
         .json(&OpenAiChatRequest { model, messages });
