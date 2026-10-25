@@ -69,10 +69,22 @@ pub fn init_schema_only(conn: &Connection) -> Result<(), String> {
 pub fn init_db_conn(conn: &Connection) -> Result<(), String> {
     init_schema_only(conn)?;
 
-    // Auto-migrate from state.json if database is currently empty
-    let count: i64 = conn.query_row("SELECT COUNT(*) FROM lessons", [], |r| r.get(0)).unwrap_or(0);
-    if count == 0 {
+    // Seed only on first-ever launch. The `seeded` marker makes an
+    // intentionally deleted (empty) library persist across restarts.
+    let seeded: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM app_state WHERE key = 'seeded'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    if seeded == 0 {
         migrate_or_seed(conn)?;
+        conn.execute(
+            "INSERT OR REPLACE INTO app_state (key, value) VALUES ('seeded', '1')",
+            [],
+        )
+        .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -220,7 +232,10 @@ pub fn delete_lesson(id: &str) -> Result<(), String> {
 
 pub fn delete_all_lessons_conn(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
-        "DELETE FROM lessons; DELETE FROM progress; DELETE FROM app_state WHERE key = 'current_id';"
+        "DELETE FROM lessons; \
+         DELETE FROM progress; \
+         DELETE FROM app_state WHERE key = 'current_id'; \
+         INSERT OR REPLACE INTO app_state (key, value) VALUES ('seeded', '1');"
     ).map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -954,6 +969,67 @@ mod tests {
 
         clear_progress_conn(&conn).unwrap();
         assert!(get_completed_conn(&conn).is_empty());
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+}
+
+#[cfg(test)]
+mod empty_library_tests {
+    use super::*;
+    use crate::state::Lesson;
+
+    /// Regression: deleting all lessons must persist an EMPTY library across
+    /// restarts — init_db must not re-seed from lessons.json / state.json.
+    #[test]
+    fn test_empty_library_survives_restart() {
+        let temp_dir = std::env::temp_dir().join(format!("esl_empty_lib_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let db_file = temp_dir.join("library.db");
+
+        // First launch: seeds and marks itself seeded
+        {
+            let conn = open_connection_at(&db_file).unwrap();
+            init_db_conn(&conn).unwrap();
+            assert!(!get_lesson_metas_conn(&conn).unwrap().is_empty(), "first launch must seed");
+        }
+
+        // User deletes everything (UI path)
+        {
+            let conn = open_connection_at(&db_file).unwrap();
+            delete_all_lessons_conn(&conn).unwrap();
+            assert!(get_lesson_metas_conn(&conn).unwrap().is_empty());
+        }
+
+        // "Restart": init_db again — must NOT re-seed
+        {
+            let conn = open_connection_at(&db_file).unwrap();
+            init_db_conn(&conn).unwrap();
+            assert!(
+                get_lesson_metas_conn(&conn).unwrap().is_empty(),
+                "intentionally empty library was re-seeded on restart"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    /// Fresh install (no db at all) still seeds, and re-seeding is a one-time event.
+    #[test]
+    fn test_fresh_install_seeds_once() {
+        let temp_dir = std::env::temp_dir().join(format!("esl_fresh_seed_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let db_file = temp_dir.join("library.db");
+
+        let conn = open_connection_at(&db_file).unwrap();
+        init_db_conn(&conn).unwrap();
+        let seeded_marker: i64 = conn
+            .query_row("SELECT COUNT(*) FROM app_state WHERE key = 'seeded'", [], |r| r.get(0))
+            .unwrap_or(0);
+        assert_eq!(seeded_marker, 1, "seeded marker must be set after first launch");
+        assert!(!get_lesson_metas_conn(&conn).unwrap().is_empty());
+
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }
