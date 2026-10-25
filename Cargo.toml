@@ -2,6 +2,7 @@
 name = "dioxus-app"
 version = "0.1.0"
 edition = "2021"
+default-run = "dioxus-app"
 
 [dependencies]
 dioxus = { version = "0.7.10", features = ["desktop"] }
