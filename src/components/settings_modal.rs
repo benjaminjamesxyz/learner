@@ -323,10 +323,13 @@ pub fn SettingsModal(
                                 id: "set-model",
                                 value: "{model.read()}",
                                 onchange: move |e| model.set(e.value()),
-                                option { value: "glm-5.3-flash" }
-                                option { value: "glm-4.6" }
-                                option { value: "glm-4.5-air" }
-                                option { value: "glm-4.5" }
+                                option { value: "glm-5.3-flash", "glm-5.3-flash" }
+                                option { value: "glm-4.6", "glm-4.6" }
+                                option { value: "glm-4.5-air", "glm-4.5-air" }
+                                option { value: "glm-4.5", "glm-4.5" }
+                                if !["glm-5.3-flash", "glm-4.6", "glm-4.5-air", "glm-4.5"].contains(&model.read().as_str()) {
+                                    option { value: "{model.read()}", "{model.read()}" }
+                                }
                             }
                         }
                     }
