@@ -183,7 +183,18 @@ pub fn SettingsModal(
                     select {
                         id: "set-provider",
                         value: "{provider.read()}",
-                        onchange: move |e| provider.set(e.value()),
+                        onchange: move |e| {
+                            let v = e.value();
+                            if v == "zai" {
+                                base_url.set(crate::ai::ZAI_CODING_BASE_URL.to_string());
+                                if model.read().trim().is_empty()
+                                    || model.read().as_str() == "gemini-3-flash"
+                                {
+                                    model.set("glm-5.3-flash".to_string());
+                                }
+                            }
+                            provider.set(v);
+                        },
                         option {
                             value: "antigravity",
                             "Google account — Cloud Code Assist (same auth as omp)"
@@ -296,30 +307,6 @@ pub fn SettingsModal(
                             " subscription endpoint (OpenAI-compatible). Paste the API key from Z.AI DevPack → Personal Coding Plan → Plan Overview."
                         }
                         label {
-                            "Base URL"
-                            input {
-                                id: "set-url",
-                                r#type: "text",
-                                placeholder: "https://api.z.ai/api/coding/paas/v4",
-                                value: "{base_url.read()}",
-                                oninput: move |e| base_url.set(e.value()),
-                            }
-                            if base_url.read().trim().is_empty() {
-                                button {
-                                    r#type: "button",
-                                    class: "ghost",
-                                    style: "margin-top: 4px; padding: 3px 10px; font-size: 11.5px;",
-                                    onclick: move |_| {
-                                        base_url.set("https://api.z.ai/api/coding/paas/v4".to_string());
-                                        if model.read().trim().is_empty() || model.read().as_str() == "gemini-3-flash" {
-                                            model.set("glm-4.6".to_string());
-                                        }
-                                    },
-                                    "Use default Z.AI coding endpoint"
-                                }
-                            }
-                        }
-                        label {
                             "API key "
                             span { class: "hint-inline", "(required — from the Z.AI DevPack console)" }
                             input {
@@ -332,16 +319,11 @@ pub fn SettingsModal(
                         }
                         label {
                             "Model"
-                            input {
+                            select {
                                 id: "set-model",
-                                r#type: "text",
-                                list: "zai-models",
-                                placeholder: "glm-4.6",
                                 value: "{model.read()}",
-                                oninput: move |e| model.set(e.value()),
-                            }
-                            datalist {
-                                id: "zai-models",
+                                onchange: move |e| model.set(e.value()),
+                                option { value: "glm-5.3-flash" }
                                 option { value: "glm-4.6" }
                                 option { value: "glm-4.5-air" }
                                 option { value: "glm-4.5" }

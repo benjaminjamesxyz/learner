@@ -23,6 +23,9 @@ const CLIENT_METADATA: &str = "ideType=IDE_UNSPECIFIED,platform=PLATFORM_UNSPECI
 const EXPIRY_SKEW_MS: i64 = 300_000;
 const MAX_OUTPUT_TOKENS: i64 = 8192;
 
+/// Z.AI GLM Coding Plan endpoint (OpenAI-compatible, no /v1 segment).
+pub const ZAI_CODING_BASE_URL: &str = "https://api.z.ai/api/coding/paas/v4";
+
 pub const SUPPORTED_MODELS: &[&str] = &[
     "gemini-3.8-flash-low",
     "gemini-3.8-flash-medium",
@@ -565,7 +568,13 @@ pub async fn ai_chat(
     model: &str,
     messages: &[AgChatMsg],
 ) -> Result<String, String> {
-    let url = resolve_openai_url(base_url);
+    // Empty base URL is only valid for the Z.AI provider — fall back to its fixed endpoint.
+    let effective = if base_url.trim().is_empty() {
+        ZAI_CODING_BASE_URL
+    } else {
+        base_url
+    };
+    let url = resolve_openai_url(effective);
     let client = reqwest::Client::new();
     let mut req = client
         .post(&url)
