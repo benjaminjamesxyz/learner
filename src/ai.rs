@@ -586,7 +586,21 @@ pub async fn ai_chat(
     if !api_key.is_empty() {
         req = req.bearer_auth(api_key);
     }
-    let resp = req.send().await.map_err(|e| format!("request failed: {e}"))?;
+    let resp = req.send().await.map_err(|e| {
+        // reqwest's Display is a bare label; the source chain holds the real
+        // cause (DNS failure, TLS error, connection refused, proxy failure).
+        let mut msg = format!("{e}");
+        let mut cur = std::error::Error::source(&e);
+        while let Some(s) = cur {
+            msg += &format!(" <- {s}");
+            cur = s.source();
+        }
+        msg += &format!(" (base_url: {url})");
+        if std::env::var("HTTPS_PROXY").is_ok() || std::env::var("https_proxy").is_ok() {
+            msg += " — note: HTTPS_PROXY is set in this shell; reqwest is routing through it";
+        }
+        msg
+    })?;
     let status = resp.status();
     let body = resp.text().await.map_err(|e| format!("read failed: {e}"))?;
     if !status.is_success() {
