@@ -116,7 +116,7 @@ pub fn FlashcardView(
     let idx = *index.read();
     let is_flipped = *flipped.read();
     let known_val = known.read().clone();
-    let known_count = known_val.iter().filter(|k| k.map_or(false, |v| v >= 2)).count();
+    let known_count = known_val.iter().filter(|k| k.is_some_and(|v| v >= 2)).count();
     let q = &quiz[idx];
     let is_last = idx + 1 >= total;
 

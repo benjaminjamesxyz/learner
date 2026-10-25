@@ -37,7 +37,7 @@ fn cosine_pct(a: &HashMap<String, u32>, b: &HashMap<String, u32>) -> u32 {
             dot += (va as f64) * (vb as f64);
         }
     }
-    for (_, &vb) in b {
+    for &vb in b.values() {
         nb += (vb as f64) * (vb as f64);
     }
     if na == 0.0 || nb == 0.0 {
@@ -50,6 +50,7 @@ pub fn compute_radius(count: usize) -> f64 {
     (130.0 + (count as f64) * 16.0).min(280.0)
 }
 
+#[cfg(test)]
 pub fn compute_node_coordinates(count: usize, cx: f64, cy: f64) -> Vec<(f64, f64)> {
     if count == 0 {
         return Vec::new();

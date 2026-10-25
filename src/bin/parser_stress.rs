@@ -1,4 +1,5 @@
 #[path = "../state.rs"]
+#[allow(dead_code)]
 mod state;
 
 use std::time::Instant;

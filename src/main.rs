@@ -51,24 +51,37 @@ fn main() {
     dioxus::LaunchBuilder::desktop().with_cfg(cfg).launch(App);
 }
 
-fn do_teach(
-    topic: String,
-    mut generating: Signal<bool>,
-    mut status_message: Signal<String>,
+/// Bundles the reactive signals `do_teach` needs, avoiding a 9-argument signature.
+/// `Signal` is `Copy`, so the whole context is cheaply copyable into closures.
+#[derive(Clone, Copy)]
+struct TeachCtx {
+    generating: Signal<bool>,
+    status_message: Signal<String>,
     settings: Signal<Settings>,
-    mut lessons: Signal<Vec<LessonMeta>>,
-    mut current_id: Signal<Option<String>>,
-    mut home_open: Signal<bool>,
-    mut last_generated: Signal<Option<Lesson>>,
-    mut active_lesson: Signal<Option<Lesson>>,
-) {
-    if *generating.read() {
+    lessons: Signal<Vec<LessonMeta>>,
+    current_id: Signal<Option<String>>,
+    home_open: Signal<bool>,
+    last_generated: Signal<Option<Lesson>>,
+    active_lesson: Signal<Option<Lesson>>,
+}
+
+fn do_teach(ctx: &TeachCtx, topic: String) {
+    if *ctx.generating.read() {
         return;
     }
+    let mut generating = ctx.generating;
+    let mut status_message = ctx.status_message;
     generating.set(true);
     status_message.set(format!("Generating lesson on '{}'...", topic));
 
-    let s = settings.read().clone();
+    let s = ctx.settings.read().clone();
+    let mut generating = ctx.generating;
+    let mut status_message = ctx.status_message;
+    let mut lessons = ctx.lessons;
+    let mut active_lesson = ctx.active_lesson;
+    let mut last_generated = ctx.last_generated;
+    let mut current_id = ctx.current_id;
+    let mut home_open = ctx.home_open;
     spawn(async move {
         let sys_prompt = prompts::LESSON_SYSTEM_PROMPT;
         let user_prompt = prompts::lesson_user_prompt(&topic);
@@ -144,6 +157,17 @@ fn App() -> Element {
 
     let generating = use_signal(|| false);
     let status_message = use_signal(String::new);
+
+    let teach_ctx = TeachCtx {
+        generating,
+        status_message,
+        settings,
+        lessons,
+        current_id,
+        home_open,
+        last_generated,
+        active_lesson,
+    };
 
     // Apply active reading font to document body
     use_effect(move || {
@@ -489,7 +513,7 @@ fn App() -> Element {
                 if *home_open.read() || active_lesson.read().is_none() {
                     Explore {
                         lessons: lessons,
-                        on_teach: move |t: String| do_teach(t, generating, status_message, settings, lessons, current_id, home_open, last_generated, active_lesson),
+                        on_teach: move |t: String| do_teach(&teach_ctx, t),
                         generating: generating,
                         status_message: status_message,
                     }
@@ -519,7 +543,7 @@ fn App() -> Element {
                             home_open.set(true);
                         },
                         on_select_topic: move |topic: String| {
-                            do_teach(topic, generating, status_message, settings, lessons, current_id, home_open, last_generated, active_lesson);
+                            do_teach(&teach_ctx, topic);
                         },
                     }
                 }

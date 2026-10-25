@@ -588,7 +588,7 @@ fn extract_related_fallback(s: &str) -> Option<Vec<serde_json::Value>> {
                 if let Some(c_pos) = after_pct.find(':') {
                     after_pct[c_pos + 1..]
                         .chars()
-                        .take_while(|c| c.is_digit(10))
+                        .take_while(|c| c.is_ascii_digit())
                         .collect::<String>()
                         .parse::<i64>()
                         .unwrap_or(80)

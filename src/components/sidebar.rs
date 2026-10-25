@@ -253,6 +253,7 @@ pub fn calculate_completion_stats(all_lessons: &[LessonMeta], completed_ids: &[S
 }
 
 /// Computes navigation bounds for previous and next buttons
+#[cfg(test)]
 pub fn compute_nav_bounds(lessons: &[LessonMeta], current_id: Option<&str>) -> (Option<usize>, bool, bool) {
     let active_index = current_id.and_then(|id| lessons.iter().position(|l| l.id == id));
     let has_prev = active_index.map(|idx| idx > 0).unwrap_or(false);
@@ -263,6 +264,7 @@ pub fn compute_nav_bounds(lessons: &[LessonMeta], current_id: Option<&str>) -> (
 }
 
 /// Returns the ID of the previous lesson if within bounds
+#[cfg(test)]
 pub fn get_prev_id(lessons: &[LessonMeta], current_id: Option<&str>) -> Option<String> {
     let id = current_id?;
     let idx = lessons.iter().position(|l| l.id == id)?;
@@ -274,6 +276,7 @@ pub fn get_prev_id(lessons: &[LessonMeta], current_id: Option<&str>) -> Option<S
 }
 
 /// Returns the ID of the next lesson if within bounds
+#[cfg(test)]
 pub fn get_next_id(lessons: &[LessonMeta], current_id: Option<&str>) -> Option<String> {
     let id = current_id?;
     let idx = lessons.iter().position(|l| l.id == id)?;
@@ -285,6 +288,7 @@ pub fn get_next_id(lessons: &[LessonMeta], current_id: Option<&str>) -> Option<S
 }
 
 /// Determines whether the view should show Explore vs LessonView
+#[cfg(test)]
 pub fn should_render_explore(home_open: bool, has_active_lesson: bool) -> bool {
     home_open || !has_active_lesson
 }

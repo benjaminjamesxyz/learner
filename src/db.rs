@@ -162,10 +162,8 @@ pub fn get_lesson_metas_conn(conn: &Connection) -> Result<Vec<LessonMeta>, Strin
     }).map_err(|e| e.to_string())?;
 
     let mut out = Vec::new();
-    for r in rows {
-        if let Ok(meta) = r {
-            out.push(meta);
-        }
+    for meta in rows.flatten() {
+        out.push(meta);
     }
     Ok(out)
 }
@@ -242,11 +240,9 @@ pub fn get_completed_conn(conn: &Connection) -> Vec<String> {
         Ok(r) => r,
         Err(_) => return out,
     };
-    for r in rows {
-        if let Ok(id) = r {
-            if !id.is_empty() {
-                out.push(id);
-            }
+    for id in rows.flatten() {
+        if !id.is_empty() {
+            out.push(id);
         }
     }
     out
@@ -357,10 +353,8 @@ pub fn export_all_json_conn(conn: &Connection) -> Result<String, String> {
     }).map_err(|e| e.to_string())?;
 
     let mut lessons = Vec::new();
-    for r in rows {
-        if let Ok(l) = r {
-            lessons.push(l);
-        }
+    for l in rows.flatten() {
+        lessons.push(l);
     }
     serde_json::to_string_pretty(&lessons).map_err(|e| e.to_string())
 }
@@ -794,8 +788,10 @@ mod tests {
 
         let fonts = ["inter", "atkinson", "system", "serif"];
         for font_name in fonts {
-            let mut s = Settings::default();
-            s.font = font_name.to_string();
+            let s = Settings {
+                font: font_name.to_string(),
+                ..Default::default()
+            };
             assert!(save_settings_tx(&conn, &s).is_ok());
             let loaded = get_settings_conn(&conn);
             assert_eq!(loaded.font, font_name, "Font {} failed to persist across simulated restart", font_name);
@@ -818,11 +814,13 @@ mod tests {
         assert_eq!(def.provider, "antigravity");
 
         // 2. Switch to OpenAI-compatible proxy
-        let mut proxy_settings = Settings::default();
-        proxy_settings.provider = "openai".to_string();
-        proxy_settings.base_url = "http://127.0.0.1:8317".to_string();
-        proxy_settings.api_key = "sk-proxy-test-key".to_string();
-        proxy_settings.model = "gemini-3-flash".to_string();
+        let proxy_settings = Settings {
+            provider: "openai".to_string(),
+            base_url: "http://127.0.0.1:8317".to_string(),
+            api_key: "sk-proxy-test-key".to_string(),
+            model: "gemini-3-flash".to_string(),
+            ..Default::default()
+        };
         assert!(save_settings_tx(&conn, &proxy_settings).is_ok());
 
         let reloaded = get_settings_conn(&conn);
