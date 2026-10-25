@@ -1,3 +1,6 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
 mod ai;
 mod components;
 mod db;
@@ -66,14 +69,17 @@ struct TeachCtx {
 }
 
 fn do_teach(ctx: &TeachCtx, topic: String) {
-    if *ctx.generating.read() {
-        return;
-    }
     let mut generating = ctx.generating;
     let mut status_message = ctx.status_message;
     generating.set(true);
     status_message.set(format!("Generating lesson on '{}'...", topic));
 
+    teach_spawn(ctx, topic, true);
+}
+
+/// Spawns one lesson-generation task. `on_done` decrements the batch counter
+/// (via the passed signal) so parallel batches know when all have landed.
+fn teach_spawn(ctx: &TeachCtx, topic: String, clears_generating: bool) {
     let s = ctx.settings.read().clone();
     let mut generating = ctx.generating;
     let mut status_message = ctx.status_message;
@@ -103,7 +109,9 @@ fn do_teach(ctx: &TeachCtx, topic: String) {
             ai::ai_chat(&s.base_url, &s.api_key, &s.model, &messages).await
         };
 
-        generating.set(false);
+        if clears_generating {
+            generating.set(false);
+        }
         match res {
             Ok(reply) => {
                 match state::parse_lesson_response(&reply, &topic) {
@@ -129,6 +137,111 @@ fn do_teach(ctx: &TeachCtx, topic: String) {
             }
         }
     });
+}
+
+/// Asks the AI to break one question into ~3 focused lesson topics.
+fn do_suggest(
+    ctx: &TeachCtx,
+    mut suggestions: Signal<Vec<prompts::TopicSuggestion>>,
+    question: String,
+) {
+    let mut generating = ctx.generating;
+    let mut status_message = ctx.status_message;
+    generating.set(true);
+    status_message.set(format!("Planning lessons for '{}'...", question));
+    suggestions.set(Vec::new());
+
+    let s = ctx.settings.read().clone();
+    spawn(async move {
+        let messages = vec![
+            ai::AgChatMsg {
+                role: "system".to_string(),
+                content: prompts::SUGGEST_SYSTEM_PROMPT.to_string(),
+            },
+            ai::AgChatMsg {
+                role: "user".to_string(),
+                content: prompts::suggest_user_prompt(&question),
+            },
+        ];
+
+        let res = if s.provider == "antigravity" {
+            ai::antigravity_chat(&s.ag_model, &messages, Some(1024), Some(60), None).await
+        } else {
+            ai::ai_chat(&s.base_url, &s.api_key, &s.model, &messages).await
+        };
+
+        match res {
+            Ok(reply) => match prompts::parse_suggestions(&reply) {
+                Ok(list) => {
+                    status_message.set(String::new());
+                    suggestions.set(list);
+                }
+                Err(err) => {
+                    eprintln!("[suggest] parse failed: {err}");
+                    status_message.set(format!("Could not plan lessons: {err}"));
+                }
+            },
+            Err(e) => {
+                status_message.set(format!("Planning failed: {e}"));
+            }
+        }
+        generating.set(false);
+    });
+}
+
+/// Generates every suggestion in the plan in parallel; `generating` clears
+/// when the last one finishes.
+fn do_generate_all(ctx: &TeachCtx, topics: &[String]) {
+    if topics.is_empty() {
+        return;
+    }
+    let mut generating = ctx.generating;
+    let mut status_message = ctx.status_message;
+    let lessons = ctx.lessons;
+    generating.set(true);
+    status_message.set(format!(
+        "Generating {} lessons in parallel...",
+        topics.len()
+    ));
+
+    let pending = Arc::new(AtomicUsize::new(topics.len()));
+    for topic in topics {
+        let pending = Arc::clone(&pending);
+        let mut generating = generating;
+        let mut status_message = status_message;
+        let mut lessons = lessons;
+        let s = ctx.settings.read().clone();
+        let topic = topic.clone();
+        spawn(async move {
+            // Batch mode: each task reuses the generation path but only the
+            // last finisher clears the `generating` gate.
+            let messages = vec![
+                ai::AgChatMsg {
+                    role: "system".to_string(),
+                    content: prompts::LESSON_SYSTEM_PROMPT.to_string(),
+                },
+                ai::AgChatMsg {
+                    role: "user".to_string(),
+                    content: prompts::lesson_user_prompt(&topic),
+                },
+            ];
+            let res = if s.provider == "antigravity" {
+                ai::antigravity_chat(&s.ag_model, &messages, Some(8192), Some(180), None).await
+            } else {
+                ai::ai_chat(&s.base_url, &s.api_key, &s.model, &messages).await
+            };
+            if let Ok(reply) = res {
+                if let Ok(new_lesson) = state::parse_lesson_response(&reply, &topic) {
+                    let _ = db::save_lesson(&new_lesson);
+                    lessons.write().push(new_lesson.to_meta());
+                }
+            }
+            if pending.fetch_sub(1, Ordering::SeqCst) == 1 {
+                generating.set(false);
+                status_message.set("✓ All lessons generated!".to_string());
+            }
+        });
+    }
 }
 
 #[component]
@@ -157,6 +270,8 @@ fn App() -> Element {
 
     let generating = use_signal(|| false);
     let status_message = use_signal(String::new);
+    // Multi-topic plan produced from a single question
+    let mut suggestions = use_signal(Vec::<prompts::TopicSuggestion>::new);
 
     let teach_ctx = TeachCtx {
         generating,
@@ -513,7 +628,11 @@ fn App() -> Element {
                 if *home_open.read() || active_lesson.read().is_none() {
                     Explore {
                         lessons: lessons,
+                        suggestions: suggestions,
                         on_teach: move |t: String| do_teach(&teach_ctx, t),
+                        on_suggest: move |q: String| do_suggest(&teach_ctx, suggestions, q),
+                        on_generate_all: move |topics: Vec<String>| do_generate_all(&teach_ctx, &topics),
+                        on_clear_suggestions: move |_| suggestions.set(Vec::new()),
                         generating: generating,
                         status_message: status_message,
                     }

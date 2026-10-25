@@ -242,7 +242,12 @@ pub fn extract_and_sanitize_json(raw: &str) -> Result<String, String> {
     Ok(out)
 }
 
-pub fn clean_trailing_commas(s: &str) -> String {
+/// Public alias used by `prompts::parse_suggestions`.
+pub fn clean_trailing_commas_pub(s: &str) -> String {
+    clean_trailing_commas(s)
+}
+
+fn clean_trailing_commas(s: &str) -> String {
     let chars: Vec<char> = s.chars().collect();
     let len = chars.len();
     let mut out = String::with_capacity(s.len());

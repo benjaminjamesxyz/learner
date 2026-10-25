@@ -976,7 +976,6 @@ mod tests {
 #[cfg(test)]
 mod empty_library_tests {
     use super::*;
-    use crate::state::Lesson;
 
     /// Regression: deleting all lessons must persist an EMPTY library across
     /// restarts — init_db must not re-seed from lessons.json / state.json.

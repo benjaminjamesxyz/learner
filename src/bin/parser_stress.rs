@@ -425,7 +425,7 @@ fn main() {
         huge.push_str("]\n");
 
         let t0 = Instant::now();
-        let cleaned = state::clean_trailing_commas(&huge);
+        let cleaned = state::clean_trailing_commas_pub(&huge);
         let elapsed = t0.elapsed();
 
         Ok(format!(
@@ -552,7 +552,7 @@ fn main() {
 
     run_test!("Vulnerability: clean_trailing_commas mutates string literals", {
         let raw = r###"{"title": "C Syntax", "summary": "Arrays", "body": "# Enum Syntax\n\nCode: enum State { S_INIT, S_RUN, };", "quiz": []}"###;
-        let cleaned = state::clean_trailing_commas(raw);
+        let cleaned = state::clean_trailing_commas_pub(raw);
         if cleaned.contains("S_RUN, };") {
             Ok("clean_trailing_commas correctly preserved comma inside string literal".into())
         } else {

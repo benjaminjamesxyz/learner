@@ -29,3 +29,91 @@ Output ONLY a JSON object — no markdown fences, no commentary before or after.
 pub fn lesson_user_prompt(topic: &str) -> String {
     format!("Teach me this topic: {topic}")
 }
+
+pub const SUGGEST_SYSTEM_PROMPT: &str = r#"You are an embedded-systems curriculum planner.
+The user gives a question, problem, or topic. Propose exactly 3 focused lesson topics that together cover what they need, ordered from most foundational to most advanced.
+Each topic must be narrow enough for one deep lesson (a single mechanism, protocol, or technique), phrased as a lesson title. Each 'why' is one line saying what it answers for the user.
+Output ONLY JSON: {"suggestions":[{"topic":"lesson title phrased as a topic","why":"one line"}]}"#;
+
+pub fn suggest_user_prompt(question: &str) -> String {
+    format!("Question or topic: {question}")
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopicSuggestion {
+    pub topic: String,
+    #[serde(default)]
+    pub why: String,
+}
+
+/// Robustly extracts the suggestions array from an AI response.
+/// Reuses the same sanitization tier as lesson parsing.
+pub fn parse_suggestions(raw: &str) -> Result<Vec<TopicSuggestion>, String> {
+    let sanitized = crate::state::extract_and_sanitize_json(raw)?;
+
+    let parse = |s: &str| -> Option<serde_json::Value> {
+        serde_json::from_str::<serde_json::Value>(s)
+            .ok()
+            .or_else(|| {
+                let fixed = crate::state::clean_trailing_commas_pub(s);
+                serde_json::from_str(&fixed).ok()
+            })
+    };
+
+    let val = parse(&sanitized)
+        .ok_or_else(|| "no JSON object found in suggestions response".to_string())?;
+
+    let arr = val["suggestions"]
+        .as_array()
+        .ok_or_else(|| "missing 'suggestions' array".to_string())?;
+
+    let mut out = Vec::new();
+    for s in arr {
+        let topic = s["topic"].as_str().unwrap_or("").trim().to_string();
+        let why = s["why"].as_str().unwrap_or("").trim().to_string();
+        if !topic.is_empty() {
+            out.push(TopicSuggestion { topic, why });
+        }
+    }
+    if out.is_empty() {
+        return Err("suggestions array was empty".to_string());
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_suggestions_valid() {
+        let raw = r#"{"suggestions":[{"topic":"GPIO Basics","why":"Start here"},{"topic":"NVIC Priorities","why":"Preemption"}]}"#;
+        let out = parse_suggestions(raw).unwrap();
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].topic, "GPIO Basics");
+        assert_eq!(out[1].why, "Preemption");
+    }
+
+    #[test]
+    fn test_parse_suggestions_with_preamble_and_fences() {
+        let raw = "Here are 3 lessons:\n```json\n{\"suggestions\":[{\"topic\":\"SPI\",\"why\":\"serial bus\"}]}\n```\nEnjoy!";
+        let out = parse_suggestions(raw).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].topic, "SPI");
+    }
+
+    #[test]
+    fn test_parse_suggestions_skips_empty_topics() {
+        let raw = r#"{"suggestions":[{"topic":"","why":"x"},{"topic":"Real","why":"y"}]}"#;
+        let out = parse_suggestions(raw).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].topic, "Real");
+    }
+
+    #[test]
+    fn test_parse_suggestions_rejects_missing_array() {
+        assert!(parse_suggestions("no json here at all").is_err());
+        assert!(parse_suggestions(r#"{"wrong": []}"#).is_err());
+    }
+}
