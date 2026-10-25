@@ -130,6 +130,7 @@ pub fn SettingsModal(
     };
 
     let is_antigravity = *provider.read() == "antigravity";
+    let is_zai = *provider.read() == "zai";
     let (test_text, test_pass) = test_result.read().clone();
 
     rsx! {
@@ -190,6 +191,10 @@ pub fn SettingsModal(
                         option {
                             value: "openai",
                             "OpenAI-compatible endpoint"
+                        }
+                        option {
+                            value: "zai",
+                            "Z.AI — GLM Coding Plan"
                         }
                     }
                 }
@@ -281,6 +286,68 @@ pub fn SettingsModal(
                             }
                         }
                     }
+                } else if is_zai {
+                    div {
+                        id: "zai-panel",
+                        p {
+                            class: "hint",
+                            "Uses the "
+                            strong { "Z.AI GLM Coding Plan" }
+                            " subscription endpoint (OpenAI-compatible). Paste the API key from Z.AI DevPack → Personal Coding Plan → Plan Overview."
+                        }
+                        label {
+                            "Base URL"
+                            input {
+                                id: "set-url",
+                                r#type: "text",
+                                placeholder: "https://api.z.ai/api/coding/paas/v4",
+                                value: "{base_url.read()}",
+                                oninput: move |e| base_url.set(e.value()),
+                            }
+                            if base_url.read().trim().is_empty() {
+                                button {
+                                    r#type: "button",
+                                    class: "ghost",
+                                    style: "margin-top: 4px; padding: 3px 10px; font-size: 11.5px;",
+                                    onclick: move |_| {
+                                        base_url.set("https://api.z.ai/api/coding/paas/v4".to_string());
+                                        if model.read().trim().is_empty() || model.read().as_str() == "gemini-3-flash" {
+                                            model.set("glm-4.6".to_string());
+                                        }
+                                    },
+                                    "Use default Z.AI coding endpoint"
+                                }
+                            }
+                        }
+                        label {
+                            "API key "
+                            span { class: "hint-inline", "(required — from the Z.AI DevPack console)" }
+                            input {
+                                id: "set-key",
+                                r#type: "password",
+                                placeholder: "required",
+                                value: "{api_key.read()}",
+                                oninput: move |e| api_key.set(e.value()),
+                            }
+                        }
+                        label {
+                            "Model"
+                            input {
+                                id: "set-model",
+                                r#type: "text",
+                                list: "zai-models",
+                                placeholder: "glm-4.6",
+                                value: "{model.read()}",
+                                oninput: move |e| model.set(e.value()),
+                            }
+                            datalist {
+                                id: "zai-models",
+                                option { value: "glm-4.6" }
+                                option { value: "glm-4.5-air" }
+                                option { value: "glm-4.5" }
+                            }
+                        }
+                    }
                 } else {
                     div {
                         id: "openai-panel",
@@ -289,8 +356,7 @@ pub fn SettingsModal(
                             "Point this at an "
                             strong { "OpenAI-compatible" }
                             " endpoint. For a proxy-based Antigravity setup, run CLIProxyAPI and use its local URL here."
-                        }
-                        label {
+                        }                        label {
                             "Base URL"
                             input {
                                 id: "set-url",

@@ -551,7 +551,8 @@ pub fn resolve_openai_url(base_url: &str) -> String {
     let base = base_url.trim_end_matches('/');
     if base.ends_with("/chat/completions") {
         base.to_string()
-    } else if base.ends_with("/v1") {
+    } else if base.ends_with("/v1") || base.ends_with("/v4") {
+        // /v4 covers Z.AI's coding-plan endpoint (…/api/coding/paas/v4)
         format!("{base}/chat/completions")
     } else {
         format!("{base}/v1/chat/completions")
@@ -659,6 +660,14 @@ mod tests {
         assert_eq!(
             resolve_openai_url("http://custom-proxy:8080/v1/chat/completions"),
             "http://custom-proxy:8080/v1/chat/completions"
+        );
+        assert_eq!(
+            resolve_openai_url("https://api.z.ai/api/coding/paas/v4"),
+            "https://api.z.ai/api/coding/paas/v4/chat/completions"
+        );
+        assert_eq!(
+            resolve_openai_url("https://api.z.ai/api/coding/paas/v4/"),
+            "https://api.z.ai/api/coding/paas/v4/chat/completions"
         );
     }
 
