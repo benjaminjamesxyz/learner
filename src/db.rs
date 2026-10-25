@@ -62,6 +62,16 @@ pub fn init_schema_only(conn: &Connection) -> Result<(), String> {
             key TEXT PRIMARY KEY,
             value TEXT
         );
+
+        CREATE TABLE IF NOT EXISTS card_progress (
+            card_id TEXT PRIMARY KEY,
+            lesson_id TEXT NOT NULL,
+            ease REAL NOT NULL DEFAULT 2.5,
+            interval_days REAL NOT NULL DEFAULT 0,
+            due_at INTEGER NOT NULL,
+            last_rating INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_card_progress_due ON card_progress (due_at);
         "#
     ).map_err(|e| format!("failed to init schema: {e}"))
 }
@@ -1030,5 +1040,128 @@ mod empty_library_tests {
         assert!(!get_lesson_metas_conn(&conn).unwrap().is_empty());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+}
+
+/// Spaced-repetition card scheduling (SM-2 lite).
+pub mod srs {
+    use super::*;
+    use crate::state::Question;
+
+    #[derive(Debug, Clone)]
+    pub struct DueCard {
+        pub card_id: String,
+        pub lesson_id: String,
+        pub lesson_title: String,
+        pub question: Question,
+    }
+
+    fn now() -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0)
+    }
+
+    /// Rates a card and reschedules it. SM-2 lite:
+    /// Again → 10 min, ease −0.2 · Hard → ×1.2, ease −0.15 ·
+    /// Good → ×ease (new: 1 day) · Easy → ×ease×1.3 (new: 3 days), ease +0.15
+    pub fn rate_card(card_id: &str, lesson_id: &str, quality: u8) -> Result<(), String> {
+        let conn = open_connection()?;
+        let (ease, interval): (f64, f64) = conn
+            .query_row(
+                "SELECT ease, interval_days FROM card_progress WHERE card_id = ?",
+                params![card_id],
+                |r| Ok((r.get::<_, f64>(0)?, r.get::<_, f64>(1)?)),
+            )
+            .unwrap_or((2.5, 0.0));
+
+        let (new_ease, new_interval) = match quality {
+            0 => ((ease - 0.2).max(1.3), 0.0),                            // ~10 min
+            1 => ((ease - 0.15).max(1.3), (interval * 1.2).max(0.5)),     // 12 h min
+            2 => {
+                let e = ease;
+                let iv = if interval <= 0.0 { 1.0 } else { interval * e };
+                (e, iv)
+            }
+            _ => {
+                let e = (ease + 0.15).min(3.0);
+                let iv = if interval <= 0.0 { 3.0 } else { interval * e * 1.3 };
+                (e, iv)
+            }
+        };
+
+        let due_at = if new_interval <= 0.0 { now() + 600 } else { now() + (new_interval * 86400.0) as i64 };
+
+        conn.execute(
+            "INSERT INTO card_progress (card_id, lesson_id, ease, interval_days, due_at, last_rating) \
+             VALUES (?, ?, ?, ?, ?, ?) \
+             ON CONFLICT(card_id) DO UPDATE SET ease = ?, interval_days = ?, due_at = ?, last_rating = ?",
+            params![card_id, lesson_id, new_ease, new_interval, due_at, quality,
+                    new_ease, new_interval, due_at, quality],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// All cards whose due time has passed, joined with lesson titles and questions.
+    pub fn due_cards(limit: usize) -> Vec<DueCard> {
+        let conn = match open_connection() {
+            Ok(c) => c,
+            Err(_) => return Vec::new(),
+        };
+        let mut stmt = match conn.prepare(
+            "SELECT cp.card_id, cp.lesson_id, l.title, l.quiz_json
+             FROM card_progress cp
+             JOIN lessons l ON l.id = cp.lesson_id
+             WHERE cp.due_at <= ?
+             ORDER BY cp.due_at ASC
+             LIMIT ?",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = match stmt.query_map(params![now(), limit as i64], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        }) {
+            Ok(r) => r,
+            Err(_) => return Vec::new(),
+        };
+
+        let mut out = Vec::new();
+        for row in rows.flatten() {
+            let (card_id, lesson_id, lesson_title, quiz_json) = row;
+            let idx: usize = card_id.rsplit('#').next().and_then(|s| s.parse().ok()).unwrap_or(0);
+            if let Ok(quiz) = serde_json::from_str::<Vec<Question>>(&quiz_json) {
+                if let Some(q) = quiz.get(idx) {
+                    out.push(DueCard {
+                        card_id,
+                        lesson_id,
+                        lesson_title,
+                        question: q.clone(),
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// Number of cards due right now.
+    pub fn due_count() -> usize {
+        let conn = match open_connection() {
+            Ok(c) => c,
+            Err(_) => return 0,
+        };
+        conn.query_row(
+            "SELECT COUNT(*) FROM card_progress WHERE due_at <= ?",
+            params![now()],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap_or(0) as usize
     }
 }

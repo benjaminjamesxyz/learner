@@ -265,7 +265,10 @@ fn App() -> Element {
     let mut show_playground = use_signal(|| false);
     let mut show_graph = use_signal(|| false);
     let mut show_settings = use_signal(|| false);
-    let mut show_flashcards = use_signal(|| false);
+    // Active flashcard deck (Some → flashcard viewer replaces main content)
+    let mut flash_deck = use_signal(|| None::<Vec<components::flashcards::FlashCard>>);
+    // Cards due for spaced review, refreshed on session end / launch
+    let mut due_count = use_signal(db::srs::due_count);
     let last_generated = use_signal(|| None::<Lesson>);
 
     let generating = use_signal(|| false);
@@ -613,6 +616,19 @@ fn App() -> Element {
                 on_settings: move |_| {
                     show_settings.set(true);
                 },
+                on_review_due: move |_| {
+                    let deck: Vec<components::flashcards::FlashCard> = db::srs::due_cards(50)
+                        .into_iter()
+                        .map(|c| components::flashcards::FlashCard {
+                            card_id: c.card_id,
+                            lesson_id: c.lesson_id,
+                            lesson_title: c.lesson_title,
+                            question: c.question,
+                        })
+                        .collect();
+                    flash_deck.set(Some(deck));
+                },
+                due_count: due_count,
                 on_delete_all: move |_| {
                     let _ = db::delete_all_lessons();
                     lessons.write().clear();
@@ -636,12 +652,17 @@ fn App() -> Element {
                         generating: generating,
                         status_message: status_message,
                     }
-                } else if *show_flashcards.read() {
-                    if let Some(l) = active_lesson.read().clone() {
-                        FlashcardView {
-                            lesson: l,
-                            on_close: move |_| show_flashcards.set(false),
-                        }
+                } else if let Some(deck) = flash_deck.read().clone() {
+                    FlashcardView {
+                        deck: deck,
+                        on_close: move |_| {
+                            flash_deck.set(None);
+                            due_count.set(db::srs::due_count());
+                        },
+                        on_session_end: move |_| {
+                            flash_deck.set(None);
+                            due_count.set(db::srs::due_count());
+                        },
                     }
                 } else if let Some(l) = active_lesson.read().clone() {
                     LessonView {
@@ -656,7 +677,22 @@ fn App() -> Element {
                         on_export_markdown: handle_export_markdown,
                         on_export_anki: handle_export_anki,
                         on_flashcards: move |_| {
-                            show_flashcards.set(true);
+                            if let Some(l) = active_lesson.read().clone() {
+                                let title = l.title.clone();
+                                let lid = l.id.clone();
+                                let deck: Vec<components::flashcards::FlashCard> = l
+                                    .quiz
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, q)| components::flashcards::FlashCard {
+                                        card_id: format!("{lid}#{i}"),
+                                        lesson_id: lid.clone(),
+                                        lesson_title: title.clone(),
+                                        question: q.clone(),
+                                    })
+                                    .collect();
+                                flash_deck.set(Some(deck));
+                            }
                         },
                         on_home: move |_| {
                             home_open.set(true);

@@ -1,30 +1,36 @@
-use crate::state::{Lesson, Question};
+use crate::db::srs;
+use crate::state::Question;
 use dioxus::prelude::*;
 
-/// Full-screen flashcard viewer: front = question, back = answer + explanation.
-/// Keyboard: Space/Enter flip · 1-4 rate (Again/Hard/Good/Easy) · ←/→ navigate · Esc exit
+/// One reviewable card (from a single lesson or a mixed due-deck).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlashCard {
+    pub card_id: String,
+    pub lesson_id: String,
+    pub lesson_title: String,
+    pub question: Question,
+}
+
+/// Full-screen flashcard viewer with persistent SM-2-lite spaced repetition.
+/// Keyboard: Space/Enter flip · 1-4 rate · ←/→ navigate · Esc exit
 #[component]
 pub fn FlashcardView(
-    lesson: Lesson,
+    deck: Vec<FlashCard>,
     on_close: EventHandler<()>,
+    #[props(default)]
+    on_session_end: Option<EventHandler<()>>,
 ) -> Element {
-    let quiz: Vec<Question> = lesson.quiz.clone();
     let mut index = use_signal(|| 0usize);
     let mut flipped = use_signal(|| false);
     // Quality buckets: 0 = Again, 1 = Hard, 2 = Good, 3 = Easy
-    let mut known = use_signal(|| vec![None::<u8>; quiz.len()]);
+    let rated = use_signal(|| vec![false; deck.len()]);
 
-    let quiz_len = quiz.len();
-
-    // Reset when lesson changes
-    use_effect(use_reactive(&lesson.id, move |_| {
-        index.set(0);
-        flipped.set(false);
-        known.set(vec![None; quiz_len]);
-    }));
+    let deck_len = deck.len();
+    let deck = std::rc::Rc::new(deck);
 
     // Global keybindings while the viewer is open.
     // Trailing `await new Promise(()=>{})` keeps the eval channel alive (see main.rs note).
+    let deck_for_effect = std::rc::Rc::clone(&deck);
     use_effect(move || {
         let script = r#"
             (function() {
@@ -52,13 +58,8 @@ pub fn FlashcardView(
                 await new Promise(function(){});
             })();
         "#;
+        let deck = std::rc::Rc::clone(&deck_for_effect);
         spawn(async move {
-            let mut do_rate = |quality: u8, idx: usize| {
-                let mut kv = known.write();
-                if let Some(slot) = kv.get_mut(idx) {
-                    *slot = Some(quality);
-                }
-            };
             let mut eval = document::eval(script);
             while let Ok(cmd) = eval.recv::<String>().await {
                 match cmd.as_str() {
@@ -66,10 +67,10 @@ pub fn FlashcardView(
                         let cur = *flipped.read();
                         flipped.set(!cur);
                     }
-                    "rate0" => do_rate(0, *index.read()),
-                    "rate1" => do_rate(1, *index.read()),
-                    "rate2" => do_rate(2, *index.read()),
-                    "rate3" => do_rate(3, *index.read()),
+                    "rate0" => do_rate(&deck, rated, index, 0),
+                    "rate1" => do_rate(&deck, rated, index, 1),
+                    "rate2" => do_rate(&deck, rated, index, 2),
+                    "rate3" => do_rate(&deck, rated, index, 3),
                     "prev" => {
                         let i = *index.read();
                         if i > 0 {
@@ -79,7 +80,7 @@ pub fn FlashcardView(
                     }
                     "next" => {
                         let i = *index.read();
-                        if i + 1 < quiz_len {
+                        if i + 1 < deck_len {
                             index.set(i + 1);
                             flipped.set(false);
                         }
@@ -95,43 +96,37 @@ pub fn FlashcardView(
         });
     });
 
-    if quiz.is_empty() {
+    if deck.is_empty() {
         return rsx! {
             section {
                 id: "flashcard-view",
                 div {
                     class: "fc-empty",
-                    p { class: "hint", "This lesson has no quiz questions to review as flashcards." }
+                    p { class: "hint", "No cards to review right now — generate a lesson with a quiz first." }
                     button {
                         class: "btn-primary",
                         onclick: move |_| on_close.call(()),
-                        "← Back to lesson"
+                        "← Back"
                     }
                 }
             }
         };
     }
 
-    let total = quiz.len();
+    let total = deck.len();
     let idx = *index.read();
     let is_flipped = *flipped.read();
-    let known_val = known.read().clone();
-    let known_count = known_val.iter().filter(|k| k.is_some_and(|v| v >= 2)).count();
-    let q = &quiz[idx];
+    let rated_val = rated.read().clone();
+    let rated_count = rated_val.iter().filter(|r| **r).count();
+    let card = &deck[idx];
+    let q = &card.question;
     let is_last = idx + 1 >= total;
 
-    let mut advance_rated = move |quality: u8| {
-        {
-            let mut kv = known.write();
-            if let Some(slot) = kv.get_mut(idx) {
-                *slot = Some(quality);
-            }
-        }
-        if !is_last {
-            index.set(idx + 1);
-        }
-        flipped.set(false);
-    };
+
+    let deck_r0 = std::rc::Rc::clone(&deck);
+    let deck_r1 = std::rc::Rc::clone(&deck);
+    let deck_r2 = std::rc::Rc::clone(&deck);
+    let deck_r3 = std::rc::Rc::clone(&deck);
 
     rsx! {
         section {
@@ -148,14 +143,14 @@ pub fn FlashcardView(
                     span {
                         class: "hint",
                         style: "font-size: 12.5px; color: var(--muted);",
-                        "{lesson.title}"
+                        "{card.lesson_title}"
                     }
                 }
                 div {
                     style: "display: flex; align-items: center; gap: 10px;",
                     span {
                         style: "font-size: 12px; color: var(--muted);",
-                        "{known_count}/{total} known"
+                        "{rated_count}/{total} reviewed"
                     }
                     button {
                         class: "ghost",
@@ -169,20 +164,18 @@ pub fn FlashcardView(
 
             // Progress dots
             div {
-                style: "display: flex; gap: 5px; justify-content: center; margin: 18px 0 10px;",
-                for (i, k) in known_val.iter().enumerate() {
+                style: "display: flex; gap: 5px; justify-content: center; margin: 18px 0 10px; flex-wrap: wrap;",
+                for (i, done) in rated_val.iter().enumerate() {
                     span {
                         key: "{i}",
                         title: "Card {i + 1}",
-                        style: "width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--border); background: var(--border);",
+                        style: "width: 9px; height: 9px; border-radius: 50%; background: var(--border);",
                         class: if i == idx {
                             "fc-dot current"
+                        } else if *done {
+                            "fc-dot good"
                         } else {
-                            match k {
-                                Some(v) if *v >= 2 => "fc-dot good",
-                                Some(_) => "fc-dot again",
-                                _ => "fc-dot",
-                            }
+                            "fc-dot"
                         },
                     }
                 }
@@ -228,29 +221,45 @@ pub fn FlashcardView(
                     button {
                         class: "ghost danger",
                         style: "padding: 8px 18px; font-size: 12.5px;",
-                        title: "Rate: Again (1)",
-                        onclick: move |_| advance_rated(0),
+                        title: "Rate: Again (1) — back in 10 minutes",
+                        onclick: move |_| {
+                            do_rate(&deck_r0, rated, index, 0);
+                            if !is_last { index.set(idx + 1); }
+                            flipped.set(false);
+                        },
                         "Again · 1"
                     }
                     button {
                         class: "ghost",
                         style: "padding: 8px 18px; font-size: 12.5px;",
                         title: "Rate: Hard (2)",
-                        onclick: move |_| advance_rated(1),
+                        onclick: move |_| {
+                            do_rate(&deck_r1, rated, index, 1);
+                            if !is_last { index.set(idx + 1); }
+                            flipped.set(false);
+                        },
                         "Hard · 2"
                     }
                     button {
                         class: "btn-primary",
                         style: "padding: 8px 18px; font-size: 12.5px;",
                         title: "Rate: Good (3)",
-                        onclick: move |_| advance_rated(2),
+                        onclick: move |_| {
+                            do_rate(&deck_r2, rated, index, 2);
+                            if !is_last { index.set(idx + 1); }
+                            flipped.set(false);
+                        },
                         "Good · 3"
                     }
                     button {
                         class: "ghost",
                         style: "padding: 8px 18px; font-size: 12.5px; border-color: var(--success); color: var(--success);",
                         title: "Rate: Easy (4)",
-                        onclick: move |_| advance_rated(3),
+                        onclick: move |_| {
+                            do_rate(&deck_r3, rated, index, 3);
+                            if !is_last { index.set(idx + 1); }
+                            flipped.set(false);
+                        },
                         "Easy · 4"
                     }
                 } else {
@@ -300,7 +309,15 @@ pub fn FlashcardView(
             if is_last {
                 div {
                     style: "margin-top: 16px; text-align: center; font-size: 13.5px; color: var(--success);",
-                    "✓ Deck complete — {known_count}/{total} marked Good or Easy."
+                    "✓ Session complete — {rated_count}/{total} cards scheduled for review."
+                }
+                if let Some(h) = on_session_end {
+                    button {
+                        class: "btn-primary",
+                        style: "display: block; margin: 12px auto 0; padding: 7px 18px; font-size: 12.5px;",
+                        onclick: move |_| h.call(()),
+                        "Done — back to lesson"
+                    }
                 }
             }
 
@@ -310,5 +327,18 @@ pub fn FlashcardView(
                 "Space flip · 1-4 rate · ← → navigate · Esc exit"
             }
         }
+    }
+}
+
+fn do_rate(deck: &std::rc::Rc<Vec<FlashCard>>, mut rated: Signal<Vec<bool>>, index: Signal<usize>, quality: u8) {
+    let idx = *index.read();
+    let card = match deck.get(idx) {
+        Some(c) => c,
+        None => return,
+    };
+    let _ = srs::rate_card(&card.card_id, &card.lesson_id, quality);
+    let mut r = rated.write();
+    if let Some(slot) = r.get_mut(idx) {
+        *slot = true;
     }
 }

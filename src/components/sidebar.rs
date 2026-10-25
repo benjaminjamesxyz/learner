@@ -15,6 +15,10 @@ pub fn Sidebar(
     on_playground: EventHandler<()>,
     on_settings: EventHandler<()>,
     #[props(default)]
+    on_review_due: Option<EventHandler<()>>,
+    #[props(default)]
+    due_count: Option<Signal<usize>>,
+    #[props(default)]
     on_delete_all: Option<EventHandler<()>>,
 ) -> Element {
     let mut delete_arm_id = use_signal(|| None::<String>);
@@ -91,6 +95,18 @@ pub fn Sidebar(
                     style: "flex: 1; margin: 0; padding: 8px 10px; font-size: 12.5px;",
                     onclick: move |_| on_new_topic.call(()),
                     "+ New topic"
+                }
+            }
+            if let (Some(h), Some(dc)) = (on_review_due, due_count) {
+                if *dc.read() > 0 {
+                    button {
+                        id: "btn-review-due",
+                        class: "ghost",
+                        style: "margin: 0 10px 4px; padding: 8px 10px; font-size: 12.5px; width: calc(100% - 20px); border-color: var(--accent); color: var(--accent); justify-content: center; display: flex;",
+                        title: "Mixed review across all lessons (interleaving)",
+                        onclick: move |_| h.call(()),
+                        "🔁 Review {dc.read()} due"
+                    }
                 }
             }
             div {
