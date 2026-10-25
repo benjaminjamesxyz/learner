@@ -31,7 +31,8 @@ pub fn lesson_user_prompt(topic: &str) -> String {
 }
 
 pub const SUGGEST_SYSTEM_PROMPT: &str = r#"You are an embedded-systems curriculum planner.
-The user gives a question, problem, or topic. Propose exactly 3 focused lesson topics that together cover what they need, ordered from most foundational to most advanced.
+The user gives a question, problem, or topic. Propose 2 to 5 focused lesson topics that together cover what they need, ordered from most foundational to most advanced.
+How many to propose: a single narrow mechanism needs 2; a broad question spanning several subsystems (e.g. 'make my firmware fast and responsive') needs 4 or 5. Do not pad — every topic must stand on its own.
 Each topic must be narrow enough for one deep lesson (a single mechanism, protocol, or technique), phrased as a lesson title. Each 'why' is one line saying what it answers for the user.
 Output ONLY JSON: {"suggestions":[{"topic":"lesson title phrased as a topic","why":"one line"}]}"#;
 
