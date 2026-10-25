@@ -549,6 +549,7 @@ pub async fn antigravity_chat(
 struct OpenAiChatRequest<'a> {
     model: &'a str,
     messages: &'a [AgChatMsg],
+    stream: bool,
 }
 pub fn resolve_openai_url(base_url: &str) -> String {
     let base = base_url.trim_end_matches('/');
@@ -575,14 +576,21 @@ pub async fn ai_chat(
         base_url
     };
     let url = resolve_openai_url(effective);
+    // connect_timeout guards dialing; the overall timeout is applied per-read
+    // below so multi-minute streaming generations are not killed by a
+    // whole-request deadline while the server is actively producing tokens.
     let client = reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(15))
-        .timeout(std::time::Duration::from_secs(240))
         .build()
         .map_err(|e| format!("client build failed: {e}"))?;
-    let mut req = client
+    let req = client
         .post(&url)
-        .json(&OpenAiChatRequest { model, messages });
+        .json(&OpenAiChatRequest {
+            model,
+            messages,
+            stream: true,
+        });
+    let mut req = req;
     if !api_key.is_empty() {
         req = req.bearer_auth(api_key);
     }
@@ -602,20 +610,75 @@ pub async fn ai_chat(
         msg
     })?;
     let status = resp.status();
-    let body = resp.text().await.map_err(|e| format!("read failed: {e}"))?;
     if !status.is_success() {
+        let body = resp.text().await.unwrap_or_default();
         let snippet: String = body.chars().take(500).collect();
         return Err(format!("HTTP {status} from {url}: {snippet}"));
     }
-    let v: serde_json::Value =
-        serde_json::from_str(&body).map_err(|e| format!("invalid JSON from endpoint: {e}"))?;
-    v["choices"][0]["message"]["content"]
-        .as_str()
-        .map(str::to_string)
-        .ok_or_else(|| {
-            let snippet: String = body.chars().take(500).collect();
-            format!("unexpected response shape: {snippet}")
-        })
+
+    // Stream SSE deltas (OpenAI format): data: {"choices":[{"delta":{"content":"..."}}]}
+    // A 120s gap between bytes is treated as a dead connection; the total
+    // generation may run for many minutes as long as tokens keep flowing.
+    const IDLE_TIMEOUT: u64 = 120;
+    let mut full_text = String::new();
+    let mut stream_error: Option<String> = None;
+    let mut byte_stream = resp.bytes_stream();
+    let mut buf: Vec<u8> = Vec::new();
+    use futures_util::StreamExt;
+
+    loop {
+        let chunk = match tokio::time::timeout(
+            std::time::Duration::from_secs(IDLE_TIMEOUT),
+            byte_stream.next(),
+        )
+        .await
+        {
+            Ok(Some(Ok(c))) => c,
+            Ok(Some(Err(e))) => return Err(format!("stream read failed: {e}")),
+            Ok(None) => break,
+            Err(_) => {
+                stream_error = Some(format!(
+                    "no data received for {IDLE_TIMEOUT}s (model stalled or connection dropped)"
+                ));
+                break;
+            }
+        };
+        buf.extend_from_slice(&chunk);
+        while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
+            let drained = buf.drain(..=pos).collect::<Vec<u8>>();
+            let line = String::from_utf8_lossy(&drained);
+            let data = line.trim_end();
+            let Some(data) = data.strip_prefix("data:") else {
+                continue;
+            };
+            let data = data.trim();
+            if data.is_empty() || data == "[DONE]" {
+                continue;
+            }
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else {
+                continue;
+            };
+            if let Some(err) = v["error"]["message"].as_str() {
+                stream_error = Some(err.to_string());
+                continue;
+            }
+            // OpenAI-style delta; fall back to non-streaming shape.
+            let delta = v["choices"][0]["delta"]["content"]
+                .as_str()
+                .or_else(|| v["choices"][0]["message"]["content"].as_str());
+            if let Some(t) = delta {
+                full_text.push_str(t);
+            }
+        }
+    }
+
+    if let Some(err) = stream_error {
+        return Err(format!("Z.AI error: {err}"));
+    }
+    if full_text.is_empty() {
+        return Err("Z.AI returned an empty response".to_string());
+    }
+    Ok(full_text)
 }
 
 pub fn extract_candidate_text(v: &serde_json::Value) -> Option<String> {
@@ -719,5 +782,21 @@ mod tests {
         assert_eq!(percent_decode("4%2Fabc"), "4/abc");
         assert_eq!(percent_decode("no_escapes"), "no_escapes");
         assert_eq!(percent_decode("invalid%2"), "invalid%2");
+    }
+}
+
+#[cfg(test)]
+mod streaming_tests {
+    use super::*;
+
+    /// Manual probe (ignored by default): hits the real Z.AI endpoint.
+    /// Run: cargo test --manifest-path dioxus-app/Cargo.toml streaming_tests -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn test_zai_streaming_live() {
+        let msgs = vec![AgChatMsg { role: "user".to_string(), content: "Say OK".into() }];
+        let res = ai_chat("https://api.z.ai/api/coding/paas/v4", "test-invalid-key", "glm-5.3-flash", &msgs).await;
+        let err = res.unwrap_err();
+        assert!(err.contains("401") || err.contains("Z.AI error"), "got: {err}");
     }
 }
