@@ -9,6 +9,10 @@ pub fn Sidebar(
     search_query: Signal<String>,
     home_open: Signal<bool>,
     on_delete: EventHandler<String>,
+    /// Fired whenever the user navigates somewhere from the sidebar
+    /// (lesson selected) so the mobile drawer can close itself.
+    #[props(default)]
+    on_navigated: Option<EventHandler<()>>,
     on_new_topic: EventHandler<()>,
     on_home: EventHandler<()>,
     on_graph: EventHandler<()>,
@@ -172,6 +176,9 @@ pub fn Sidebar(
                                     onclick: move |_| {
                                         current_id.set(Some(lid_click.clone()));
                                         home_open.set(false);
+                                        if let Some(h) = &on_navigated {
+                                            h(());
+                                        }
                                     },
                                     span {
                                         class: "tick",

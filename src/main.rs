@@ -342,6 +342,38 @@ fn App() -> Element {
         ));
     });
 
+    // Scrim tap-to-close for the mobile drawers: a click landing outside
+    // #sidebar / #chat-panel / .mobile-fabs while a drawer is open closes it.
+    use_effect(move || {
+        spawn(async move {
+            let mut eval = document::eval(
+                r#"
+                document.addEventListener('click', function(e) {
+                    var body = document.body;
+                    var inSidebar = e.target.closest && e.target.closest('#sidebar');
+                    var inChat = e.target.closest && e.target.closest('#chat-panel');
+                    var inFab = e.target.closest && e.target.closest('.mobile-fabs');
+                    if (body.classList.contains('sidebar-open') && !inSidebar && !inFab) {
+                        body.classList.remove('sidebar-open');
+                        dioxus.send('closesidebar');
+                    } else if (body.classList.contains('chat-open') && !inChat && !inFab) {
+                        body.classList.remove('chat-open');
+                        dioxus.send('closechat');
+                    }
+                }, true);
+                await new Promise(function() {});
+                "#,
+            );
+            while let Ok(msg) = eval.recv::<String>().await {
+                match msg.as_str() {
+                    "closesidebar" => sidebar_open.set(false),
+                    "closechat" => chat_open.set(false),
+                    _ => {}
+                }
+            }
+        });
+    });
+
     // Global keyboard shortcuts: one JS keydown listener piping commands over the eval channel.
     // The trailing `await new Promise(()=>{})` is required: when the eval script resolves,
     // dioxus.close() drops the channel and later dioxus.send() from the listener would be lost.
@@ -670,6 +702,9 @@ fn App() -> Element {
                 search_query: search_query,
                 home_open: home_open,
                 on_delete: handle_delete_by_id,
+                on_navigated: move |_| {
+                    sidebar_open.set(false);
+                },
                 on_new_topic: move |_| {
                     home_open.set(true);
                     sidebar_open.set(false);
