@@ -759,6 +759,8 @@ dependencies = [
  "dioxus",
  "dirs 5.0.1",
  "futures-util",
+ "jni 0.21.1",
+ "ndk-context",
  "pulldown-cmark",
  "reqwest",
  "rusqlite",

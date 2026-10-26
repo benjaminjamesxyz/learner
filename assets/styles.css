@@ -1013,3 +1013,96 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
   gap: 14px;
   padding: 60px 20px;
 }
+
+/* ---------- mobile (≤720px CSS px: 1080×2400 @ density 2.5 = 432×960) ---------- */
+.mobile-fabs { display: none; }
+
+@media (max-width: 720px) {
+  /* Single-column stack: lesson view fills the screen */
+  .layout {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Sidebar becomes an off-canvas drawer */
+  #sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(86vw, 330px);
+    z-index: 60;
+    transform: translateX(-102%);
+    transition: transform 0.22s ease-out;
+    box-shadow: 8px 0 24px rgba(0, 0, 0, 0.45);
+    overflow-y: auto;
+  }
+  body.sidebar-open #sidebar { transform: translateX(0); }
+  body.sidebar-open::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: rgba(6, 8, 11, 0.55);
+    z-index: 55;
+  }
+
+  /* Chat panel becomes a right drawer */
+  #chat-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(94vw, 380px);
+    z-index: 60;
+    transform: translateX(102%);
+    transition: transform 0.22s ease-out;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.45);
+  }
+  body.chat-open #chat-panel { transform: translateX(0); }
+  body.chat-open::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: rgba(6, 8, 11, 0.55);
+    z-index: 55;
+  }
+
+  #lesson-view { padding: 16px 14px 40px; }
+  #lesson-view .lesson-actions { flex-wrap: wrap; gap: 6px; }
+  #lesson-view .lesson-actions button { padding: 9px 12px; font-size: 12.5px; }
+
+  /* Floating drawer toggles, thumb-reachable bottom corners */
+  .mobile-fabs {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    position: fixed;
+    right: 14px;
+    bottom: 18px;
+    z-index: 70;
+  }
+  .mobile-fab {
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--fg);
+    font-size: 19px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  }
+  .mobile-fab:active { background: var(--accent); color: #fff; }
+
+  /* Comfortable touch targets */
+  button { min-height: 40px; }
+  .lesson-item { padding: 12px 12px; }
+  #topic-form { flex-direction: column; }
+  #topic-form button { width: 100%; }
+
+  /* Diagrams and cards span full width */
+  .diagram-stage svg { max-width: 100%; height: auto; }
+  .fc-card { min-height: 180px; padding: 22px 18px; }
+}

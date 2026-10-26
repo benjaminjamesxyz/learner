@@ -161,11 +161,18 @@ pub fn app_data_dir() -> PathBuf {
             return PathBuf::from(dir);
         }
     }
+    // Android: the process cwd is "/" (read-only) — resolve the app's internal
+    // files directory through the Activity (getFilesDir) via JNI. wry
+    // initializes ndk-context before main, so the JVM handle is valid here.
+    #[cfg(target_os = "android")]
+    {
+        if let Some(dir) = android_files_dir() {
+            return dir;
+        }
+    }
     let base = dirs::data_local_dir().or_else(|| std::env::var("HOME").ok().map(|h| PathBuf::from(h).join(".local/share")));
     match base {
         Some(b) => b.join("com.simson.embedded-learner"),
-        // Android: HOME is typically unset; the runtime's cwd is the app
-        // files directory, which is writable.
         None => PathBuf::from("data"),
     }
 }
@@ -840,5 +847,30 @@ Hope this was helpful!"##;
         let raw = r##"{"title": "Tiny", "summary": "s", "body": "# T\nA concise lesson body.", "quiz": []}"##;
         let l = extract_lesson_fallback(raw, "Tiny").expect("body under 50 chars but >= 20 should survive");
         assert_eq!(l.title, "Tiny");
+    }
+}
+
+#[cfg(target_os = "android")]
+fn android_files_dir() -> Option<PathBuf> {
+    use jni::objects::JObject;
+    let ctx = ndk_context::android_context();
+    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }.ok()?;
+    let mut env = vm.attach_current_thread().ok()?;
+    let activity = unsafe { JObject::from_raw(ctx.context().cast()) };
+    let files = env
+        .call_method(&activity, "getFilesDir", "()Ljava/io/File;", &[])
+        .ok()?
+        .l()
+        .ok()?;
+    let path = env
+        .call_method(&files, "getAbsolutePath", "()Ljava/lang/String;", &[])
+        .ok()?
+        .l()
+        .ok()?;
+    let jstr: String = env.get_string((&path).into()).ok()?.into();
+    if jstr.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(jstr))
     }
 }

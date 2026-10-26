@@ -275,7 +275,7 @@ fn do_generate_all(ctx: &TeachCtx, topics: &[String]) {
 
 #[component]
 fn App() -> Element {
-    let _ = db::init_db();
+    let _ = db::init_db().map_err(|e| eprintln!("[db] init failed: {e}"));
     let initial_metas = db::get_lesson_metas().unwrap_or_default();
     let initial_completed = db::get_completed();
     let initial_settings = db::get_settings();
@@ -304,6 +304,9 @@ fn App() -> Element {
     let status_message = use_signal(String::new);
     // Multi-topic plan produced from a single question
     let mut suggestions = use_signal(Vec::<prompts::TopicSuggestion>::new);
+    // Mobile drawers (CSS media queries turn these into off-canvas panels <720px)
+    let mut sidebar_open = use_signal(|| false);
+    let mut chat_open = use_signal(|| false);
 
     let teach_ctx = TeachCtx {
         generating,
@@ -322,6 +325,20 @@ fn App() -> Element {
         document::eval(&format!(
             "document.body.dataset.font = '{}';",
             font_val
+        ));
+    });
+
+    // Mirror drawer signals onto body classes for the mobile CSS
+    use_effect(move || {
+        let open = *sidebar_open.read();
+        document::eval(&format!(
+            "document.body.classList.toggle('sidebar-open', {open});"
+        ));
+    });
+    use_effect(move || {
+        let open = *chat_open.read();
+        document::eval(&format!(
+            "document.body.classList.toggle('chat-open', {open});"
         ));
     });
 
@@ -619,6 +636,29 @@ fn App() -> Element {
         }
     };
     rsx! {
+        // Mobile-only floating drawer toggles (hidden on desktop via CSS)
+        div {
+            class: "mobile-fabs",
+            button {
+                class: "mobile-fab",
+                title: "Library",
+                onclick: move |_| {
+                    sidebar_open.toggle();
+                    chat_open.set(false);
+                },
+                "☰"
+            }
+            button {
+                class: "mobile-fab",
+                title: "AI Tutor",
+                onclick: move |_| {
+                    chat_open.toggle();
+                    sidebar_open.set(false);
+                },
+                "💬"
+            }
+        }
+
         div {
             class: "layout",
             id: "app-root",
@@ -632,9 +672,11 @@ fn App() -> Element {
                 on_delete: handle_delete_by_id,
                 on_new_topic: move |_| {
                     home_open.set(true);
+                    sidebar_open.set(false);
                 },
                 on_home: move |_| {
                     home_open.set(true);
+                    sidebar_open.set(false);
                 },
                 on_graph: move |_| {
                     show_graph.set(true);
@@ -754,6 +796,7 @@ fn App() -> Element {
                 current_id.set(Some(id));
                 home_open.set(false);
                 show_graph.set(false);
+                sidebar_open.set(false);
             },
             on_close: move |_| show_graph.set(false),
         }
