@@ -9,6 +9,7 @@ mod prompts;
 mod state;
 
 use components::*;
+#[cfg(not(target_os = "android"))]
 use dioxus::desktop::{tao::dpi::LogicalSize, Config, WindowBuilder};
 use dioxus::prelude::*;
 use state::{Lesson, LessonMeta, Settings};
@@ -41,6 +42,15 @@ fn build_custom_head() -> String {
     )
 }
 
+#[cfg(target_os = "android")]
+fn main() {
+    // On Android, window construction and the native menu are meaningless —
+    // wry fills the activity view. Custom head still applies (styles + fonts).
+    let cfg = dioxus::desktop::Config::new().with_custom_head(build_custom_head());
+    dioxus::LaunchBuilder::desktop().with_cfg(cfg).launch(App);
+}
+
+#[cfg(not(target_os = "android"))]
 fn main() {
     let cfg = Config::new()
         .with_window(

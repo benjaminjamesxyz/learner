@@ -155,9 +155,19 @@ pub struct StoredState {
 }
 
 pub fn app_data_dir() -> PathBuf {
-    dirs::data_local_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("com.simson.embedded-learner")
+    // ESL_DATA_DIR wins everywhere (useful for tests and portable setups).
+    if let Ok(dir) = std::env::var("ESL_DATA_DIR") {
+        if !dir.trim().is_empty() {
+            return PathBuf::from(dir);
+        }
+    }
+    let base = dirs::data_local_dir().or_else(|| std::env::var("HOME").ok().map(|h| PathBuf::from(h).join(".local/share")));
+    match base {
+        Some(b) => b.join("com.simson.embedded-learner"),
+        // Android: HOME is typically unset; the runtime's cwd is the app
+        // files directory, which is writable.
+        None => PathBuf::from("data"),
+    }
 }
 
 pub fn state_file_path() -> PathBuf {
