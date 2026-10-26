@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 const CLIENT_ID: &str = "REDACTED_OAUTH_CLIENT_ID";
 const CLIENT_SECRET: &str = "REDACTED_OAUTH_CLIENT_SECRET";
-const ANTIGRAVITY_CLIENT_ID: &str = "1071006060591-tmhsin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com";
+const ANTIGRAVITY_CLIENT_ID: &str = "REDACTED_OAUTH_CLIENT_ID";
 const ANTIGRAVITY_CLIENT_SECRET: &str = "REDACTED_OAUTH_CLIENT_SECRET";
 const AUTHORIZE_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
@@ -501,17 +501,31 @@ pub async fn antigravity_chat(
             continue;
         }
 
-        // Process SSE stream
+        // Process SSE stream. A mid-stream body read error (cellular drop,
+        // carrier NAT reset) is retryable: record it and let the endpoint
+        // loop fall through to the next endpoint instead of failing hard.
         let mut full_text = String::new();
         let mut byte_stream = resp.bytes_stream();
         use futures_util::StreamExt;
 
         let mut buf: Vec<u8> = Vec::new();
         let mut stream_error: Option<String> = None;
+        let mut body_error = false;
         while let Some(item) = byte_stream.next().await {
             let chunk = match item {
                 Ok(c) => c,
-                Err(e) => return Err(format!("stream read failed: {e}")),
+                Err(e) => {
+                    // Hyper body errors display as a bare "error decoding
+                    // response body" — walk the chain for the real cause.
+                    let mut msg = format!("stream read failed: {e}");
+                    let mut cur = std::error::Error::source(&e);
+                    while let Some(s) = cur {
+                        msg += &format!(" <- {s}");
+                        cur = s.source();
+                    }
+                    body_error = true;
+                    break;
+                }
             };
             buf.extend_from_slice(&chunk);
             while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
@@ -537,6 +551,12 @@ pub async fn antigravity_chat(
             }
         }
 
+        if body_error {
+            // Mid-stream connection drop: try the next endpoint (or the same
+            // one again on the last pass) rather than failing the generation.
+            last_err = "stream dropped mid-response".to_string();
+            continue;
+        }
         if let Some(err) = stream_error {
             return Err(format!("Antigravity error: {err}"));
         }
@@ -623,64 +643,124 @@ pub async fn ai_chat(
     // Stream SSE deltas (OpenAI format): data: {"choices":[{"delta":{"content":"..."}}]}
     // A 120s gap between bytes is treated as a dead connection; the total
     // generation may run for many minutes as long as tokens keep flowing.
+    // One automatic retry: cellular/wifi drops mid-stream are common and a
+    // fresh connection usually resumes cleanly.
     const IDLE_TIMEOUT: u64 = 120;
     let mut full_text = String::new();
-    let mut stream_error: Option<String> = None;
-    let mut byte_stream = resp.bytes_stream();
-    let mut buf: Vec<u8> = Vec::new();
-    use futures_util::StreamExt;
-
-    loop {
-        let chunk = match tokio::time::timeout(
-            std::time::Duration::from_secs(IDLE_TIMEOUT),
-            byte_stream.next(),
-        )
-        .await
-        {
-            Ok(Some(Ok(c))) => c,
-            Ok(Some(Err(e))) => return Err(format!("stream read failed: {e}")),
-            Ok(None) => break,
-            Err(_) => {
-                stream_error = Some(format!(
-                    "no data received for {IDLE_TIMEOUT}s (model stalled or connection dropped)"
-                ));
-                break;
+    let mut pending_resp = Some(resp);
+    'attempt: for attempt in 0..2 {
+        if attempt > 0 {
+            full_text.clear();
+        }
+        // Re-send the request on retry (the dropped response is unusable).
+        let resp = if attempt == 0 {
+            pending_resp
+                .take()
+                .expect("first attempt carries the original response")
+        } else {
+            let mut retry_req = client
+                .post(&url)
+                .json(&OpenAiChatRequest {
+                    model,
+                    messages,
+                    stream: true,
+                });
+            if !api_key.is_empty() {
+                retry_req = retry_req.bearer_auth(api_key);
+            }
+            match retry_req.send().await {
+                Ok(r) if r.status().is_success() => r,
+                Ok(r) => {
+                    let st = r.status();
+                    let body = r.text().await.unwrap_or_default();
+                    return Err(format!("retry HTTP {st}: {}", body.chars().take(300).collect::<String>()));
+                }
+                Err(e) => return Err(format!("retry send failed: {e}")),
             }
         };
-        buf.extend_from_slice(&chunk);
-        while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
-            let drained = buf.drain(..=pos).collect::<Vec<u8>>();
-            let line = String::from_utf8_lossy(&drained);
-            let data = line.trim_end();
-            let Some(data) = data.strip_prefix("data:") else {
-                continue;
+        let mut byte_stream = resp.bytes_stream();
+        let mut stream_error: Option<String> = None;
+        let mut buf: Vec<u8> = Vec::new();
+        use futures_util::StreamExt;
+
+        loop {
+            let chunk = match tokio::time::timeout(
+                std::time::Duration::from_secs(IDLE_TIMEOUT),
+                byte_stream.next(),
+            )
+            .await
+            {
+                Ok(Some(Ok(c))) => c,
+                Ok(Some(Err(e))) => {
+                    // Hyper body errors display as a bare "error decoding
+                    // response body" — walk the source chain for the cause.
+                    let mut msg = format!("stream read failed: {e}");
+                    let mut cur = std::error::Error::source(&e);
+                    while let Some(s) = cur {
+                        msg += &format!(" <- {s}");
+                        cur = s.source();
+                    }
+                    if attempt == 0 {
+                        stream_error = Some(msg);
+                        break;
+                    }
+                    return Err(msg);
+                }
+                Ok(None) => break,
+                Err(_) => {
+                    stream_error = Some(format!(
+                        "no data received for {IDLE_TIMEOUT}s (model stalled or connection dropped)"
+                    ));
+                    break;
+                }
             };
-            let data = data.trim();
-            if data.is_empty() || data == "[DONE]" {
-                continue;
+            buf.extend_from_slice(&chunk);
+            while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
+                let drained = buf.drain(..=pos).collect::<Vec<u8>>();
+                let line = String::from_utf8_lossy(&drained);
+                let data = line.trim_end();
+                let Some(data) = data.strip_prefix("data:") else {
+                    continue;
+                };
+                let data = data.trim();
+                if data.is_empty() || data == "[DONE]" {
+                    continue;
+                }
+                let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else {
+                    continue;
+                };
+                if let Some(err) = v["error"]["message"].as_str() {
+                    stream_error = Some(err.to_string());
+                    continue;
+                }
+                // OpenAI-style delta; fall back to non-streaming shape.
+                let delta = v["choices"][0]["delta"]["content"]
+                    .as_str()
+                    .or_else(|| v["choices"][0]["message"]["content"].as_str());
+                if let Some(t) = delta {
+                    full_text.push_str(t);
+                }
             }
-            let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else {
-                continue;
-            };
-            if let Some(err) = v["error"]["message"].as_str() {
-                stream_error = Some(err.to_string());
-                continue;
+            if stream_error.is_some() {
+                break;
             }
-            // OpenAI-style delta; fall back to non-streaming shape.
-            let delta = v["choices"][0]["delta"]["content"]
-                .as_str()
-                .or_else(|| v["choices"][0]["message"]["content"].as_str());
-            if let Some(t) = delta {
-                full_text.push_str(t);
+        }
+
+        match stream_error {
+            Some(err) if attempt == 0 => {
+                // Retry once on transport failures; API errors are terminal.
+                if err.starts_with("stream read failed") || err.contains("no data received") {
+                    continue 'attempt;
+                }
+                return Err(format!("Z.AI error: {err}"));
             }
+            Some(err) => return Err(format!("Z.AI error: {err}")),
+            None => break,
         }
     }
 
-    if let Some(err) = stream_error {
-        return Err(format!("Z.AI error: {err}"));
-    }
     if full_text.is_empty() {
-        return Err("Z.AI returned an empty response".to_string());
+        return Err("endpoint returned an empty response".to_string());
     }
     Ok(full_text)
 }
