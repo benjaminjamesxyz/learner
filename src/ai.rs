@@ -407,10 +407,14 @@ pub async fn resolve_antigravity_creds(
         refresh_access_token(&mut creds).await?;
         let _ = save_creds(&creds).await;
     }
+    // Own creds come from the same Antigravity login flow — Google's license
+    // check is tied to the client identity, so they must use the antigravity
+    // UA + daily endpoint too. Sending them under the GeminiCLI identity on
+    // PRIMARY yields 403 SUBSCRIPTION_REQUIRED (#3501).
     Ok((
         creds,
-        user_agent("gemini-3.8-flash-low"),
-        vec![PRIMARY_ENDPOINT, DAILY_ENDPOINT],
+        ANTIGRAVITY_UA.to_string(),
+        vec![DAILY_ENDPOINT, PRIMARY_ENDPOINT],
     ))
 }
 
