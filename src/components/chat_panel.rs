@@ -26,6 +26,12 @@ fn tutor_system_prompt(domain: crate::state::Domain) -> &'static str {
     match domain {
         crate::state::Domain::Embedded => EMBEDDED_TUTOR_PROMPT,
         crate::state::Domain::SystemsDesign => SYSTEMS_DESIGN_TUTOR_PROMPT,
+        crate::state::Domain::ComputerArchitecture => crate::domain_content::computer_architecture::TUTOR_PROMPT,
+        crate::state::Domain::Networking => crate::domain_content::networking::TUTOR_PROMPT,
+        crate::state::Domain::DatabaseInternals => crate::domain_content::database_internals::TUTOR_PROMPT,
+        crate::state::Domain::SecurityCryptography => crate::domain_content::security_cryptography::TUTOR_PROMPT,
+        crate::state::Domain::OsInternals => crate::domain_content::os_internals::TUTOR_PROMPT,
+        crate::state::Domain::MlSystems => crate::domain_content::ml_systems::TUTOR_PROMPT,
     }
 }
 

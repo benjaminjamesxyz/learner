@@ -191,6 +191,8 @@ button.ghost.danger:hover { border-color: var(--error); color: var(--error); }
 .domain-picker {
   max-width: 720px;
   width: 100%;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
   text-align: center;
 }
 .domain-picker h1 { font-size: 26px; margin: 0 0 8px; color: var(--fg); }

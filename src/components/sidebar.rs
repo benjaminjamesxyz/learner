@@ -90,14 +90,25 @@ pub fn Sidebar(
             // Domain switcher: picks which curriculum/library is shown
             div {
                 class: "domain-switch",
+                style: "display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 10px 10px 0;",
                 for d in Domain::ALL {
                     button {
                         key: "{d.as_str()}",
                         class: if d == domain { "domain-btn active" } else { "domain-btn" },
-                        style: "flex: 1; margin: 0; padding: 7px 8px; font-size: 12px; font-weight: 500;",
-                        title: "Switch learning domain",
+                        style: "margin: 0; padding: 7px 0; font-size: 17px; font-weight: 500; text-align: center;",
+                        title: "{d.label()}",
+                        aria_label: "Switch to {d.label()}",
                         onclick: move |_| on_switch_domain.call(d),
-                        if d == Domain::SystemsDesign { "🏗 Systems Design" } else { "⚡ Embedded" }
+                        match d {
+                            Domain::Embedded => "⚡",
+                            Domain::SystemsDesign => "🏗",
+                            Domain::ComputerArchitecture => "🔬",
+                            Domain::Networking => "🌐",
+                            Domain::DatabaseInternals => "🗄",
+                            Domain::SecurityCryptography => "🔐",
+                            Domain::OsInternals => "🐧",
+                            Domain::MlSystems => "🤖",
+                        }
                     }
                 }
             }

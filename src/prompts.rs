@@ -57,6 +57,12 @@ pub fn lesson_system_prompt(domain: Domain) -> &'static str {
     match domain {
         Domain::Embedded => EMBEDDED_LESSON_SYSTEM_PROMPT,
         Domain::SystemsDesign => SYSTEMS_DESIGN_LESSON_SYSTEM_PROMPT,
+        Domain::ComputerArchitecture => crate::domain_content::computer_architecture::LESSON_SYSTEM_PROMPT,
+        Domain::Networking => crate::domain_content::networking::LESSON_SYSTEM_PROMPT,
+        Domain::DatabaseInternals => crate::domain_content::database_internals::LESSON_SYSTEM_PROMPT,
+        Domain::SecurityCryptography => crate::domain_content::security_cryptography::LESSON_SYSTEM_PROMPT,
+        Domain::OsInternals => crate::domain_content::os_internals::LESSON_SYSTEM_PROMPT,
+        Domain::MlSystems => crate::domain_content::ml_systems::LESSON_SYSTEM_PROMPT,
     }
 }
 
@@ -80,6 +86,12 @@ pub fn suggest_system_prompt(domain: Domain) -> &'static str {
     match domain {
         Domain::Embedded => EMBEDDED_SUGGEST_SYSTEM_PROMPT,
         Domain::SystemsDesign => SYSTEMS_DESIGN_SUGGEST_SYSTEM_PROMPT,
+        Domain::ComputerArchitecture => crate::domain_content::computer_architecture::SUGGEST_SYSTEM_PROMPT,
+        Domain::Networking => crate::domain_content::networking::SUGGEST_SYSTEM_PROMPT,
+        Domain::DatabaseInternals => crate::domain_content::database_internals::SUGGEST_SYSTEM_PROMPT,
+        Domain::SecurityCryptography => crate::domain_content::security_cryptography::SUGGEST_SYSTEM_PROMPT,
+        Domain::OsInternals => crate::domain_content::os_internals::SUGGEST_SYSTEM_PROMPT,
+        Domain::MlSystems => crate::domain_content::ml_systems::SUGGEST_SYSTEM_PROMPT,
     }
 }
 

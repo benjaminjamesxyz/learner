@@ -118,6 +118,12 @@ pub fn core_topics(domain: Domain) -> &'static [TopicCard] {
     match domain {
         Domain::Embedded => EMBEDDED_TOPICS,
         Domain::SystemsDesign => SYSTEMS_DESIGN_TOPICS,
+        Domain::ComputerArchitecture => crate::domain_content::computer_architecture::TOPICS,
+        Domain::Networking => crate::domain_content::networking::TOPICS,
+        Domain::DatabaseInternals => crate::domain_content::database_internals::TOPICS,
+        Domain::SecurityCryptography => crate::domain_content::security_cryptography::TOPICS,
+        Domain::OsInternals => crate::domain_content::os_internals::TOPICS,
+        Domain::MlSystems => crate::domain_content::ml_systems::TOPICS,
     }
 }
 

@@ -10,15 +10,36 @@ use std::path::PathBuf;
 pub enum Domain {
     Embedded,
     SystemsDesign,
+    ComputerArchitecture,
+    Networking,
+    DatabaseInternals,
+    SecurityCryptography,
+    OsInternals,
+    MlSystems,
 }
 
 impl Domain {
-    pub const ALL: [Domain; 2] = [Domain::Embedded, Domain::SystemsDesign];
+    pub const ALL: [Domain; 8] = [
+        Domain::Embedded,
+        Domain::SystemsDesign,
+        Domain::ComputerArchitecture,
+        Domain::Networking,
+        Domain::DatabaseInternals,
+        Domain::SecurityCryptography,
+        Domain::OsInternals,
+        Domain::MlSystems,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Domain::Embedded => "embedded",
             Domain::SystemsDesign => "systems-design",
+            Domain::ComputerArchitecture => "computer-architecture",
+            Domain::Networking => "networking",
+            Domain::DatabaseInternals => "database-internals",
+            Domain::SecurityCryptography => "security-cryptography",
+            Domain::OsInternals => "os-internals",
+            Domain::MlSystems => "ml-systems",
         }
     }
 
@@ -26,6 +47,12 @@ impl Domain {
         match self {
             Domain::Embedded => "Embedded Systems",
             Domain::SystemsDesign => "Systems Design & Architecture",
+            Domain::ComputerArchitecture => "Computer Architecture",
+            Domain::Networking => "Networking & Protocols",
+            Domain::DatabaseInternals => "Database Internals",
+            Domain::SecurityCryptography => "Security & Cryptography",
+            Domain::OsInternals => "OS Internals",
+            Domain::MlSystems => "ML & AI Systems",
         }
     }
 
@@ -33,6 +60,12 @@ impl Domain {
         match s {
             "embedded" => Some(Domain::Embedded),
             "systems-design" => Some(Domain::SystemsDesign),
+            "computer-architecture" => Some(Domain::ComputerArchitecture),
+            "networking" => Some(Domain::Networking),
+            "database-internals" => Some(Domain::DatabaseInternals),
+            "security-cryptography" => Some(Domain::SecurityCryptography),
+            "os-internals" => Some(Domain::OsInternals),
+            "ml-systems" => Some(Domain::MlSystems),
             _ => None,
         }
     }

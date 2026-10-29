@@ -4,6 +4,7 @@ use std::sync::Arc;
 mod ai;
 mod components;
 mod db;
+mod domain_content;
 mod markdown;
 mod prompts;
 mod state;
