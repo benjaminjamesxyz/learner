@@ -259,6 +259,7 @@ pub fn get_lesson(id: &str) -> Option<Lesson> {
 pub fn delete_lesson_conn(conn: &Connection, id: &str) -> Result<(), String> {
     conn.execute("DELETE FROM lessons WHERE id = ?", params![id]).map_err(|e| e.to_string())?;
     conn.execute("DELETE FROM progress WHERE lesson_id = ?", params![id]).map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM card_progress WHERE lesson_id = ?", params![id]).map_err(|e| e.to_string())?;
     conn.execute("DELETE FROM app_state WHERE key = 'current_id' AND value = ?", params![id]).map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -270,6 +271,7 @@ pub fn delete_lesson(id: &str) -> Result<(), String> {
 
 pub fn delete_all_lessons_conn(conn: &Connection, domain: crate::state::Domain) -> Result<(), String> {
     // Scoped to one learning domain: the other library survives.
+    conn.execute("DELETE FROM card_progress WHERE lesson_id IN (SELECT id FROM lessons WHERE domain = ?)", params![domain.as_str()]).map_err(|e| e.to_string())?;
     conn.execute("DELETE FROM lessons WHERE domain = ?", params![domain.as_str()]).map_err(|e| e.to_string())?;
     conn.execute(
         "DELETE FROM progress WHERE lesson_id NOT IN (SELECT id FROM lessons)",
@@ -1247,14 +1249,14 @@ pub mod srs {
         out
     }
 
-    /// Number of cards due right now.
+    /// Number of cards due right now (live lessons only — matches due_cards).
     pub fn due_count() -> usize {
         let conn = match open_connection() {
             Ok(c) => c,
             Err(_) => return 0,
         };
         conn.query_row(
-            "SELECT COUNT(*) FROM card_progress WHERE due_at <= ?",
+            "SELECT COUNT(*) FROM card_progress cp JOIN lessons l ON l.id = cp.lesson_id WHERE cp.due_at <= ?",
             params![now()],
             |r| r.get::<_, i64>(0),
         )

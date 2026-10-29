@@ -306,7 +306,7 @@ pub fn FlashcardView(
                 }
             }
 
-            if is_last {
+            if rated_count == total {
                 div {
                     style: "margin-top: 16px; text-align: center; font-size: 13.5px; color: var(--success);",
                     "✓ Session complete — {rated_count}/{total} cards scheduled for review."

@@ -60,22 +60,29 @@
     return obj;
   }
 
-  // Bit-field / packet-header layout renderer: lanes of config.bits width,
-  // fields flow left→right and wrap without splitting across lanes.
+  // Bit-field / packet-header layout renderer: fields flow left→right; wide
+  // lanes (>40 bits) wrap into 32-bit display rows so the SVG stays readable.
   function renderBitfield(stage, spec) {
     const NS = "http://www.w3.org/2000/svg";
     const laneBits = Math.min(128, Math.max(8, spec.bits));
+    const rowBits = laneBits > 40 ? 32 : laneBits;
     const bitW = 26, laneH = 64, idxH = 20, pad = 6;
-    const lanes = [];
-    let cur = [], used = 0;
+    // Chunk fields into display rows, splitting only fields wider than a row.
+    const rows = [];
+    let pos = 0;
     for (const f of spec.fields) {
-      if (used + f.bits > laneBits && used > 0) { lanes.push(cur); cur = []; used = 0; }
-      cur.push({ ...f, lo: used, hi: used + f.bits - 1 });
-      used += f.bits;
+      let start = pos;
+      while (start < pos + f.bits) {
+        const ri = Math.floor(start / rowBits);
+        const end = Math.min(pos + f.bits, (ri + 1) * rowBits);
+        (rows[ri] ||= []).push({ ...f, lo: start, hi: end - 1 });
+        start = end;
+      }
+      pos += f.bits;
     }
-    if (cur.length) lanes.push(cur);
-    const W = laneBits * bitW + pad * 2;
-    const H = lanes.length * (idxH + laneH) + pad * 2;
+    const rowCount = Math.max(1, Math.ceil(pos / rowBits));
+    const W = rowBits * bitW + pad * 2;
+    const H = rowCount * (idxH + laneH) + pad * 2;
     const el = (tag, attrs, text) => {
       const n = document.createElementNS(NS, tag);
       for (const k in attrs) n.setAttribute(k, attrs[k]);
@@ -84,20 +91,20 @@
     };
     const isReserved = (n) => !n || n === "-" || /^r(eserved|svd)/i.test(n);
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, style: "width:100%;height:auto;font-family:Inter,'Noto Sans',sans-serif" });
-    let y = pad;
-    for (const lane of lanes) {
+    for (let ri = 0; ri < rowCount; ri++) {
+      const y = pad + ri * (idxH + laneH);
       const top = y + idxH;
-      svg.appendChild(el("text", { x: pad, y: y + 13, fill: "#9aa7bb", "font-size": 12 }, String(laneBits - 1)));
-      svg.appendChild(el("text", { x: W - pad, y: y + 13, fill: "#9aa7bb", "font-size": 12, "text-anchor": "end" }, "0"));
-      for (const f of lane) {
-        const x = pad + f.lo * bitW, w = f.bits * bitW;
+      const rowLo = ri * rowBits, rowHi = Math.min(rowLo + rowBits, laneBits) - 1;
+      svg.appendChild(el("text", { x: pad, y: y + 13, fill: "#9aa7bb", "font-size": 12 }, String(rowHi)));
+      svg.appendChild(el("text", { x: W - pad, y: y + 13, fill: "#9aa7bb", "font-size": 12, "text-anchor": "end" }, String(rowLo)));
+      for (const f of rows[ri] || []) {
+        const x = pad + (f.lo - rowLo) * bitW, w = (f.hi - f.lo + 1) * bitW;
         const rsvd = isReserved(f.name);
         const rect = el("rect", {
           x, y: top, width: w, height: laneH,
           fill: rsvd ? "#1a212c" : "#2b3648", stroke: "#4b5a70", "stroke-width": 1,
         });
-        const tip = el("title", {}, `${f.name || "?"} [${f.hi}:${f.lo}]${f.attr ? " " + f.attr : ""}${f.desc ? " — " + f.desc : ""}`);
-        rect.appendChild(tip);
+        rect.appendChild(el("title", {}, `${f.name || "?"} [${f.hi}:${f.lo}]${f.attr ? " " + f.attr : ""}${f.desc ? " — " + f.desc : ""}`));
         svg.appendChild(rect);
         let label = rsvd ? "rsvd" : String(f.name);
         let fs = 15;
@@ -117,7 +124,6 @@
           }, String(f.attr)));
         }
       }
-      y += idxH + laneH;
     }
     stage.appendChild(svg);
   }
@@ -151,6 +157,8 @@
       if (/(-->|---|-.->|==>|\->|\->>)\s*$/.test(l)) continue;
 
       if (isSeq) {
+        // `participant X as "Label"` renders quotes literally — strip them.
+        line = line.replace(/^(\s*(?:participant|actor)\s+\S+\s+as\s+)"([^"]*)"$/i, "$1$2");
         const colonIdx = l.indexOf(":");
         if (colonIdx !== -1) {
           const prefix = l.slice(0, colonIdx + 1);

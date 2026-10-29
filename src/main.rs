@@ -299,7 +299,7 @@ fn App() -> Element {
     let mut active_lesson = use_signal(|| {
         current_id.read().as_deref().and_then(db::get_lesson)
     });
-    let search_query = use_signal(String::new);
+    let mut search_query = use_signal(String::new);
     let mut home_open = use_signal(|| false);
 
     let mut show_playground = use_signal(|| false);
@@ -349,6 +349,7 @@ fn App() -> Element {
         current_id.set(next_id.clone());
         active_lesson.set(next_id.as_deref().and_then(db::get_lesson));
         suggestions.set(Vec::new());
+        search_query.set(String::new());
         home_open.set(true);
     };
 
@@ -777,6 +778,10 @@ fn App() -> Element {
                         })
                         .collect();
                     flash_deck.set(Some(deck));
+                    // On mobile the drawer covers the whole screen — the review
+                    // view opens underneath it unless the drawers close here.
+                    sidebar_open.set(false);
+                    chat_open.set(false);
                 },
                 due_count: due_count,
                 on_delete_all: move |_| {
