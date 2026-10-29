@@ -700,6 +700,15 @@ fn App() -> Element {
             document::eval(&js);
         }
     };
+    // First launch: render ONLY the domain picker — chapters stay hidden until chosen.
+    if !settings.read().domain_chosen {
+        return rsx! {
+            DomainPicker {
+                on_pick: move |d: Domain| switch_domain(d, true),
+            }
+        };
+    }
+
     rsx! {
         // Mobile-only floating drawer toggles (hidden on desktop via CSS)
         div {
@@ -727,13 +736,6 @@ fn App() -> Element {
         div {
             class: "layout",
             id: "app-root",
-
-            // First-launch domain selection: blocks the app until chosen
-            if !settings.read().domain_chosen {
-                DomainPicker {
-                    on_pick: move |d: Domain| switch_domain(d, true),
-                }
-            }
 
             Sidebar {
                 lessons: lessons,
