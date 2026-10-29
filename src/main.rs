@@ -57,12 +57,22 @@ fn main() {
         .with_window(
             WindowBuilder::new()
                 .with_title("Embedded Systems Learner")
-                .with_inner_size(LogicalSize::new(1280.0, 800.0)),
+                .with_inner_size(LogicalSize::new(1280.0, 800.0))
+                .with_window_icon(window_icon()),
         )
         .with_menu(None)
         .with_custom_head(build_custom_head());
 
     dioxus::LaunchBuilder::desktop().with_cfg(cfg).launch(App);
+}
+
+/// Taskbar/dock icon from the bundled asset; None keeps the default if decoding fails.
+fn window_icon() -> Option<dioxus::desktop::tao::window::Icon> {
+    let img = image::load_from_memory(include_bytes!("../assets/icon_128.png"))
+        .ok()?
+        .to_rgba8();
+    let (w, h) = img.dimensions();
+    dioxus::desktop::tao::window::Icon::from_rgba(img.into_raw(), w, h).ok()
 }
 
 /// Bundles the reactive signals `do_teach` needs, avoiding a 9-argument signature.

@@ -759,6 +759,7 @@ dependencies = [
  "dioxus",
  "dirs 5.0.1",
  "futures-util",
+ "image",
  "jni 0.21.1",
  "ndk-context",
  "pulldown-cmark",
