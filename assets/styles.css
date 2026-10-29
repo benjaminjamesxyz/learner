@@ -162,6 +162,63 @@ button.ghost.danger:hover { border-color: var(--error); color: var(--error); }
   flex-direction: column;
   min-height: 0;
 }
+.domain-switch { display: flex; gap: 6px; padding: 8px 8px 0 8px; flex-shrink: 0; }
+.domain-btn {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.domain-btn:hover { border-color: var(--accent); color: var(--accent); }
+.domain-btn.active {
+  background: rgba(79, 163, 255, 0.12);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ---------- first-launch domain picker ---------- */
+.domain-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: rgba(6, 10, 18, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.domain-picker {
+  max-width: 720px;
+  width: 100%;
+  text-align: center;
+}
+.domain-picker h1 { font-size: 26px; margin: 0 0 8px; color: var(--fg); }
+.domain-picker-sub { font-size: 14px; color: var(--muted); margin: 0 0 26px; line-height: 1.55; }
+.domain-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+.domain-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 28px 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  cursor: pointer;
+  transition: all 0.15s;
+  font: inherit;
+  text-align: center;
+}
+.domain-card:hover {
+  border-color: var(--accent);
+  box-shadow: 0 8px 30px rgba(79, 163, 255, 0.15);
+  transform: translateY(-2px);
+}
 #btn-new-topic {
   margin: 8px 8px 4px 8px;
   flex-shrink: 0;

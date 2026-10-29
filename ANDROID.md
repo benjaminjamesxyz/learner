@@ -8,6 +8,7 @@ SQLite storage, same AI providers (Z.AI / Antigravity / OpenAI-compatible).
 - NDK 26.1+ at `~/.android-sdk/ndk/26.1.10909125`
 - Rust targets: `rustup target add aarch64-linux-android`
 - dioxus CLI: `cargo install dioxus-cli --version 0.7.10 --locked`
+- A JDK with `javac` (system java-27 is JRE-only): `export JAVA_HOME=$HOME/.local/jdk-17`
 
 ## Build & install (device/emulator via adb)
 ```bash

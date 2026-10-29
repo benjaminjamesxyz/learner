@@ -2,6 +2,48 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
+/// Learning domain. Everything user-facing (prompts, curriculum, lesson
+/// library) is scoped to one domain; the user picks one at first launch
+/// and can switch from the sidebar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Domain {
+    Embedded,
+    SystemsDesign,
+}
+
+impl Domain {
+    pub const ALL: [Domain; 2] = [Domain::Embedded, Domain::SystemsDesign];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Domain::Embedded => "embedded",
+            Domain::SystemsDesign => "systems-design",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Domain::Embedded => "Embedded Systems",
+            Domain::SystemsDesign => "Systems Design & Architecture",
+        }
+    }
+
+    pub fn from_str_opt(s: &str) -> Option<Domain> {
+        match s {
+            "embedded" => Some(Domain::Embedded),
+            "systems-design" => Some(Domain::SystemsDesign),
+            _ => None,
+        }
+    }
+}
+
+impl Default for Domain {
+    fn default() -> Self {
+        Domain::Embedded
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Question {
@@ -26,6 +68,8 @@ pub struct Lesson {
     pub related: Option<Vec<serde_json::Value>>,
     #[serde(default)]
     pub created_at: Option<i64>,
+    #[serde(default)]
+    pub domain: Domain,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -38,6 +82,8 @@ pub struct LessonMeta {
     pub from_topic: Option<String>,
     #[serde(default)]
     pub created_at: Option<i64>,
+    #[serde(default)]
+    pub domain: Domain,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -86,6 +132,7 @@ impl Lesson {
             summary: self.summary.clone(),
             from_topic: self.from_topic.clone(),
             created_at: self.created_at,
+            domain: self.domain,
         }
     }
 }
@@ -109,6 +156,12 @@ pub struct Settings {
     pub font: String,
     #[serde(default)]
     pub speed_migrated: Option<bool>,
+    /// Active learning domain (which library/curriculum is shown).
+    #[serde(default)]
+    pub domain: Domain,
+    /// False until the user completes the first-launch domain picker.
+    #[serde(default)]
+    pub domain_chosen: bool,
 }
 
 fn default_provider() -> String {
@@ -138,6 +191,8 @@ impl Default for Settings {
             gcp_project: String::new(),
             font: default_font(),
             speed_migrated: Some(true),
+            domain: Domain::default(),
+            domain_chosen: false,
         }
     }
 }
@@ -400,6 +455,7 @@ fn build_lesson_from_value(val: &serde_json::Value, fallback_topic: &str) -> Res
         quiz: quiz_vec,
         related: val["related"].as_array().cloned(),
         created_at: Some(timestamp),
+        domain: Domain::default(),
     })
 }
 
@@ -660,6 +716,7 @@ pub fn extract_lesson_fallback(raw: &str, fallback_topic: &str) -> Option<Lesson
         quiz,
         related,
         created_at: Some(timestamp),
+        domain: Domain::default(),
     })
 }
 
@@ -704,6 +761,7 @@ fn extract_raw_markdown_fallback(raw: &str, fallback_topic: &str) -> Option<Less
         quiz: Vec::new(),
         related: None,
         created_at: Some(timestamp),
+        domain: Domain::default(),
     })
 }
 #[cfg(test)]

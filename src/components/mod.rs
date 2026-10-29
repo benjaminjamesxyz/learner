@@ -1,5 +1,6 @@
 pub mod bitfield;
 pub mod chat_panel;
+pub mod domain_picker;
 pub mod explore;
 pub mod flashcards;
 pub mod header;
@@ -11,6 +12,7 @@ pub mod topic_graph;
 
 pub use bitfield::*;
 pub use chat_panel::*;
+pub use domain_picker::*;
 pub use explore::*;
 pub use flashcards::*;
 

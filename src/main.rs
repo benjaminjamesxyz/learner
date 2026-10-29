@@ -12,7 +12,7 @@ use components::*;
 #[cfg(not(target_os = "android"))]
 use dioxus::desktop::{tao::dpi::LogicalSize, Config, WindowBuilder};
 use dioxus::prelude::*;
-use state::{Lesson, LessonMeta, Settings};
+use state::{Domain, Lesson, LessonMeta, Settings};
 
 const STYLES_CSS: &str = include_str!("../assets/styles.css");
 const KATEX_CSS: &str = include_str!("../assets/vendor/katex.min.css");
@@ -117,7 +117,7 @@ fn teach_spawn(ctx: &TeachCtx, topic: String, clears_generating: bool) {
     let mut current_id = ctx.current_id;
     let mut home_open = ctx.home_open;
     spawn(async move {
-        let sys_prompt = prompts::LESSON_SYSTEM_PROMPT;
+        let sys_prompt = prompts::lesson_system_prompt(s.domain);
         let user_prompt = prompts::lesson_user_prompt(&topic);
 
         let messages = vec![
@@ -143,7 +143,8 @@ fn teach_spawn(ctx: &TeachCtx, topic: String, clears_generating: bool) {
         match res {
             Ok(reply) => {
                 match state::parse_lesson_response(&reply, &topic) {
-                    Ok(new_lesson) => {
+                    Ok(mut new_lesson) => {
+                        new_lesson.domain = s.domain;
                         let new_id = new_lesson.id.clone();
                         let _ = db::save_lesson(&new_lesson);
                         lessons.write().push(new_lesson.to_meta());
@@ -186,7 +187,7 @@ fn do_suggest(
         let messages = vec![
             ai::AgChatMsg {
                 role: "system".to_string(),
-                content: prompts::SUGGEST_SYSTEM_PROMPT.to_string(),
+                content: prompts::suggest_system_prompt(s.domain).to_string(),
             },
             ai::AgChatMsg {
                 role: "user".to_string(),
@@ -247,7 +248,7 @@ fn do_generate_all(ctx: &TeachCtx, topics: &[String]) {
             let messages = vec![
                 ai::AgChatMsg {
                     role: "system".to_string(),
-                    content: prompts::LESSON_SYSTEM_PROMPT.to_string(),
+                    content: prompts::lesson_system_prompt(s.domain).to_string(),
                 },
                 ai::AgChatMsg {
                     role: "user".to_string(),
@@ -260,7 +261,8 @@ fn do_generate_all(ctx: &TeachCtx, topics: &[String]) {
                 ai::ai_chat(&s.base_url, &s.api_key, &s.model, &messages).await
             };
             if let Ok(reply) = res {
-                if let Ok(new_lesson) = state::parse_lesson_response(&reply, &topic) {
+                if let Ok(mut new_lesson) = state::parse_lesson_response(&reply, &topic) {
+                    new_lesson.domain = s.domain;
                     let _ = db::save_lesson(&new_lesson);
                     lessons.write().push(new_lesson.to_meta());
                 }
@@ -276,10 +278,18 @@ fn do_generate_all(ctx: &TeachCtx, topics: &[String]) {
 #[component]
 fn App() -> Element {
     let _ = db::init_db().map_err(|e| eprintln!("[db] init failed: {e}"));
-    let initial_metas = db::get_lesson_metas().unwrap_or_default();
-    let initial_completed = db::get_completed();
     let initial_settings = db::get_settings();
-    let initial_current = db::get_current_id().or_else(|| initial_metas.first().map(|l| l.id.clone()));
+    let all_metas = db::get_lesson_metas().unwrap_or_default();
+    let initial_metas: Vec<LessonMeta> = all_metas
+        .iter()
+        .filter(|m| m.domain == initial_settings.domain)
+        .cloned()
+        .collect();
+    let initial_completed = db::get_completed();
+    // current_id only applies if it points inside the active domain's library
+    let initial_current = db::get_current_id()
+        .filter(|id| initial_metas.iter().any(|m| &m.id == id))
+        .or_else(|| initial_metas.first().map(|l| l.id.clone()));
 
     let mut lessons = use_signal(|| initial_metas);
     let mut completed = use_signal(|| initial_completed);
@@ -317,6 +327,28 @@ fn App() -> Element {
         home_open,
         last_generated,
         active_lesson,
+    };
+
+    // Shared domain switch: persists the choice, reloads that domain's
+    // library, and lands the user back on Explore. `chosen` marks the
+    // first-launch picker as completed.
+    let mut switch_domain = move |d: Domain, chosen: bool| {
+        let mut s = settings.read().clone();
+        if s.domain == d && s.domain_chosen == chosen {
+            return;
+        }
+        s.domain = d;
+        s.domain_chosen = chosen || s.domain_chosen;
+        let _ = db::save_settings(&s);
+        settings.set(s);
+        let metas = db::get_lesson_metas_for(d);
+        let next_id = metas.first().map(|m| m.id.clone());
+        lessons.set(metas);
+        completed.set(db::get_completed());
+        current_id.set(next_id.clone());
+        active_lesson.set(next_id.as_deref().and_then(db::get_lesson));
+        suggestions.set(Vec::new());
+        home_open.set(true);
     };
 
     // Apply active reading font to document body
@@ -695,12 +727,21 @@ fn App() -> Element {
             class: "layout",
             id: "app-root",
 
+            // First-launch domain selection: blocks the app until chosen
+            if !settings.read().domain_chosen {
+                DomainPicker {
+                    on_pick: move |d: Domain| switch_domain(d, true),
+                }
+            }
+
             Sidebar {
                 lessons: lessons,
                 current_id: current_id,
                 completed: completed,
                 search_query: search_query,
                 home_open: home_open,
+                domain: settings.read().domain,
+                on_switch_domain: move |d: Domain| switch_domain(d, true),
                 on_delete: handle_delete_by_id,
                 on_navigated: move |_| {
                     sidebar_open.set(false);
@@ -736,7 +777,7 @@ fn App() -> Element {
                 },
                 due_count: due_count,
                 on_delete_all: move |_| {
-                    let _ = db::delete_all_lessons();
+                    let _ = db::delete_all_lessons(settings.read().domain);
                     lessons.write().clear();
                     completed.write().clear();
                     current_id.set(None);
@@ -751,6 +792,7 @@ fn App() -> Element {
                     Explore {
                         lessons: lessons,
                         suggestions: suggestions,
+                        domain: settings.read().domain,
                         on_teach: move |t: String| do_teach(&teach_ctx, t),
                         on_suggest: move |q: String| do_suggest(&teach_ctx, suggestions, q),
                         on_generate_all: move |topics: Vec<String>| do_generate_all(&teach_ctx, &topics),

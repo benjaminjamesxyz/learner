@@ -4,7 +4,7 @@ use crate::state::{Lesson, Settings};
 use dioxus::prelude::*;
 use std::collections::HashMap;
 
-const TUTOR_SYSTEM_PROMPT: &str = r#"You are a patient, hands-on embedded systems tutor.
+const EMBEDDED_TUTOR_PROMPT: &str = r#"You are a patient, hands-on embedded systems tutor.
 - Explain with concrete hardware examples (registers, waveforms, C code).
 - Prefer short paragraphs, code blocks, and tables over walls of text.
 - Any diagram MUST be a fenced block, never ASCII art:
@@ -14,6 +14,20 @@ const TUTOR_SYSTEM_PROMPT: &str = r#"You are a patient, hands-on embedded system
   - circuit connectivity → ```mermaid flowchart with labeled component pins on edges; pin-level wiring as a markdown table (From | Pin | To | Pin | Signal)
 - When the student seems confused, ask one targeted question back.
 - Correct misconceptions directly and cite typical values (voltages, timings, register names)."#;
+
+const SYSTEMS_DESIGN_TUTOR_PROMPT: &str = r#"You are a patient systems-design and software-architecture tutor.
+- Explain with concrete distributed-systems examples (queues, caches, replicas, databases) and real numbers (QPS, latencies, data sizes).
+- Prefer short paragraphs, code/config blocks, and tables over walls of text.
+- Any diagram MUST be a fenced ```mermaid block (flowchart TD/LR, sequenceDiagram, stateDiagram-v2), never ASCII art. ALWAYS wrap node text in double quotes, e.g. A["Load Balancer (L7)"]. Never use semicolons inside sequence diagram messages.
+- When the student seems confused, ask one targeted question back.
+- Correct misconceptions directly and name the tradeoff behind every recommendation (consistency vs availability, cost vs latency)."#;
+
+fn tutor_system_prompt(domain: crate::state::Domain) -> &'static str {
+    match domain {
+        crate::state::Domain::Embedded => EMBEDDED_TUTOR_PROMPT,
+        crate::state::Domain::SystemsDesign => SYSTEMS_DESIGN_TUTOR_PROMPT,
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChatMessage {
@@ -82,7 +96,8 @@ fn send_chat_message(
     spawn(async move {
         let mut msgs: Vec<AgChatMsg> = Vec::new();
         let sys_prompt = format!(
-            "{TUTOR_SYSTEM_PROMPT}\n\nCurrent lesson: \"{}\". Lesson content:\n\n{}",
+            "{}\n\nCurrent lesson: \"{}\". Lesson content:\n\n{}",
+            tutor_system_prompt(s.domain),
             l.title, l.body
         );
         msgs.push(AgChatMsg {

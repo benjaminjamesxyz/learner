@@ -1,4 +1,4 @@
-use crate::state::LessonMeta;
+use crate::state::{Domain, LessonMeta};
 use dioxus::prelude::*;
 
 #[component]
@@ -8,6 +8,9 @@ pub fn Sidebar(
     completed: Signal<Vec<String>>,
     search_query: Signal<String>,
     home_open: Signal<bool>,
+    /// Active learning domain — controls the switcher highlight.
+    domain: Domain,
+    on_switch_domain: EventHandler<Domain>,
     on_delete: EventHandler<String>,
     /// Fired whenever the user navigates somewhere from the sidebar
     /// (lesson selected) so the mobile drawer can close itself.
@@ -48,7 +51,7 @@ pub fn Sidebar(
                     title: "Click to go Home",
                     onclick: move |_| on_home.call(()),
                     span { class: "chip-logo", "⌁" }
-                    span { style: "font-weight: 600; font-size: 13.5px; color: var(--fg);", "Embedded Systems" }
+                    span { style: "font-weight: 600; font-size: 13.5px; color: var(--fg);", "{domain.label()}" }
                 }
                 div {
                     style: "display: flex; align-items: center; gap: 4px;",
@@ -80,6 +83,21 @@ pub fn Sidebar(
                         title: "Settings",
                         onclick: move |_| on_settings.call(()),
                         "⚙"
+                    }
+                }
+            }
+
+            // Domain switcher: picks which curriculum/library is shown
+            div {
+                class: "domain-switch",
+                for d in Domain::ALL {
+                    button {
+                        key: "{d.as_str()}",
+                        class: if d == domain { "domain-btn active" } else { "domain-btn" },
+                        style: "flex: 1; margin: 0; padding: 7px 8px; font-size: 12px; font-weight: 500;",
+                        title: "Switch learning domain",
+                        onclick: move |_| on_switch_domain.call(d),
+                        if d == Domain::SystemsDesign { "🏗 Systems Design" } else { "⚡ Embedded" }
                     }
                 }
             }
@@ -328,6 +346,7 @@ mod tests {
                 summary: "Volatile pointers and peripheral register structs".to_string(),
                 from_topic: None,
                 created_at: None,
+                domain: crate::state::Domain::Embedded,
             },
             LessonMeta {
                 id: "lesson-2".to_string(),
@@ -335,6 +354,7 @@ mod tests {
                 summary: "Vector tables, priority levels, and tail-chaining".to_string(),
                 from_topic: None,
                 created_at: None,
+                domain: crate::state::Domain::Embedded,
             },
             LessonMeta {
                 id: "lesson-3".to_string(),
@@ -342,6 +362,7 @@ mod tests {
                 summary: "Peripheral-to-memory streams and circular buffers".to_string(),
                 from_topic: None,
                 created_at: None,
+                domain: crate::state::Domain::Embedded,
             },
             LessonMeta {
                 id: "lesson-4".to_string(),
@@ -349,6 +370,7 @@ mod tests {
                 summary: "Asynchronous serial framing and oversampling".to_string(),
                 from_topic: None,
                 created_at: None,
+                domain: crate::state::Domain::Embedded,
             },
         ]
     }
@@ -427,6 +449,7 @@ mod tests {
                 summary: format!("Comprehensive analysis of peripheral block {} and volatile registers", i),
                 from_topic: None,
                 created_at: None,
+                domain: crate::state::Domain::Embedded,
             });
         }
 
@@ -471,6 +494,7 @@ mod tests {
             summary: "Only one".to_string(),
             from_topic: None,
             created_at: None,
+            domain: crate::state::Domain::Embedded,
         }];
         let (idx1, prev1, next1) = compute_nav_bounds(&one_lesson, Some("lone"));
         assert_eq!(idx1, Some(0));

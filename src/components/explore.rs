@@ -1,6 +1,6 @@
 use crate::db;
 use crate::prompts;
-use crate::state::LessonMeta;
+use crate::state::{Domain, LessonMeta};
 use dioxus::prelude::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -11,7 +11,7 @@ pub struct TopicCard {
     pub keywords: &'static [&'static str],
 }
 
-pub const TOPIC_SUGGESTIONS: &[TopicCard] = &[
+pub const EMBEDDED_TOPICS: &[TopicCard] = &[
     TopicCard {
         title: "Memory-Mapped I/O",
         desc: "Volatile pointers, peripheral registers, bit-banding & atomic access",
@@ -62,6 +62,65 @@ pub const TOPIC_SUGGESTIONS: &[TopicCard] = &[
     },
 ];
 
+pub const SYSTEMS_DESIGN_TOPICS: &[TopicCard] = &[
+    TopicCard {
+        title: "Load Balancers & Consistent Hashing",
+        desc: "L4 vs L7, round-robin vs least-connections, hash rings & hot keys",
+        prompt: "Load balancing strategies: L4 vs L7 proxies, round-robin vs least-connections vs consistent hashing, health checks, session affinity, and hot-key mitigation.",
+        keywords: &["load balanc", "consistent hashing"],
+    },
+    TopicCard {
+        title: "Caching Strategies & Invalidation",
+        desc: "Read-through vs write-behind, TTLs, stampedes & eviction policies",
+        prompt: "Caching in distributed systems: cache-aside vs read-through vs write-through vs write-behind, TTL choice, thundering-herd prevention, LRU/LFU eviction, and cache invalidation pitfalls.",
+        keywords: &["caching", "cache"],
+    },
+    TopicCard {
+        title: "CAP Theorem & Consistency Models",
+        desc: "Strong vs eventual consistency, quorums & partition behavior",
+        prompt: "CAP and PACELC in practice: strong vs eventual consistency, quorum reads/writes, read-repair, hinted handoff, and what actually happens during a network partition.",
+        keywords: &["cap theorem", "consistency", "quorum"],
+    },
+    TopicCard {
+        title: "Message Queues & Event-Driven Architecture",
+        desc: "Kafka/partitioning, at-least-once delivery & idempotent consumers",
+        prompt: "Event-driven systems: message queues vs event streams (Kafka), partitioning and consumer groups, delivery guarantees (at-most/at-least/exactly-once), and idempotent consumer design.",
+        keywords: &["message queue", "kafka", "event-driven", "event driven"],
+    },
+    TopicCard {
+        title: "SQL vs NoSQL: Data Modeling Tradeoffs",
+        desc: "Relational vs document vs wide-column, denormalization & access patterns",
+        prompt: "Choosing a database: relational vs document vs wide-column vs key-value, modeling for access patterns, denormalization costs, transactions across shards, and when NoSQL actually wins.",
+        keywords: &["sql", "nosql", "database"],
+    },
+    TopicCard {
+        title: "Sharding & Data Partitioning",
+        desc: "Range vs hash partitioning, resharding, scatter-gather & skew",
+        prompt: "Sharding strategies: range vs hash vs directory partitioning, resharding and consistent hashing, hot partitions and data skew, scatter-gather queries, and cross-shard transactions.",
+        keywords: &["shard", "partition"],
+    },
+    TopicCard {
+        title: "Rate Limiting & Backpressure",
+        desc: "Token buckets, sliding windows, load shedding & graceful degradation",
+        prompt: "Rate limiting and backpressure: token bucket vs sliding window algorithms, distributed rate limiting with Redis, load shedding, circuit breakers, and graceful degradation under overload.",
+        keywords: &["rate limit", "backpressure", "circuit breaker"],
+    },
+    TopicCard {
+        title: "Idempotency & Exactly-Once Delivery",
+        desc: "Idempotency keys, dedup windows & outbox pattern",
+        prompt: "Idempotency in distributed systems: idempotency keys, exactly-once delivery myths, deduplication windows, transactional outbox pattern, and safe retries for payments and writes.",
+        keywords: &["idempoten", "exactly-once", "outbox"],
+    },
+];
+
+/// Core starter curriculum for one domain.
+pub fn core_topics(domain: Domain) -> &'static [TopicCard] {
+    match domain {
+        Domain::Embedded => EMBEDDED_TOPICS,
+        Domain::SystemsDesign => SYSTEMS_DESIGN_TOPICS,
+    }
+}
+
 pub fn find_existing_lesson<'a>(card: &TopicCard, lessons: &'a [LessonMeta]) -> Option<&'a LessonMeta> {
     let title_lower = card.title.to_lowercase();
     let prompt_lower = card.prompt.to_lowercase();
@@ -88,7 +147,7 @@ pub struct DynamicCard {
     pub is_new_recommendation: bool,
 }
 
-pub fn compute_dynamic_explore_cards(lessons: &[LessonMeta]) -> Vec<DynamicCard> {
+pub fn compute_dynamic_explore_cards(lessons: &[LessonMeta], domain: Domain) -> Vec<DynamicCard> {
     let mut cards = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
@@ -128,7 +187,7 @@ pub fn compute_dynamic_explore_cards(lessons: &[LessonMeta]) -> Vec<DynamicCard>
         }
     }
     // 2. Add ungenerated core foundational topics
-    for core in TOPIC_SUGGESTIONS {
+    for core in core_topics(domain) {
         if find_existing_lesson(core, lessons).is_none() {
             let norm = core.title.trim().to_lowercase();
             if !seen.contains(&norm) {
@@ -151,6 +210,7 @@ pub fn compute_dynamic_explore_cards(lessons: &[LessonMeta]) -> Vec<DynamicCard>
 pub fn Explore(
     lessons: Signal<Vec<LessonMeta>>,
     mut suggestions: Signal<Vec<prompts::TopicSuggestion>>,
+    domain: Domain,
     on_teach: EventHandler<String>,
     on_suggest: EventHandler<String>,
     on_generate_all: EventHandler<Vec<String>>,
@@ -166,7 +226,7 @@ pub fn Explore(
     let plan = suggestions.read().clone();
 
     let dynamic_cards = if plan.is_empty() {
-        compute_dynamic_explore_cards(&current_lessons)
+        compute_dynamic_explore_cards(&current_lessons, domain)
     } else {
         Vec::new()
     };
@@ -374,13 +434,14 @@ mod tests {
             summary: "Volatile pointers".to_string(),
             from_topic: Some("Deep dive into memory-mapped I/O".to_string()),
             created_at: None,
+            domain: Domain::Embedded,
         };
         let lessons = vec![meta];
 
-        let mmio_card = &TOPIC_SUGGESTIONS[0];
+        let mmio_card = &EMBEDDED_TOPICS[0];
         assert!(find_existing_lesson(mmio_card, &lessons).is_some());
 
-        let dma_card = &TOPIC_SUGGESTIONS[2];
+        let dma_card = &EMBEDDED_TOPICS[2];
         assert!(find_existing_lesson(dma_card, &lessons).is_none());
     }
 
@@ -393,8 +454,9 @@ mod tests {
             summary: "Handling interrupts".to_string(),
             from_topic: Some("nvic prioritization and tail-chaining".to_string()),
             created_at: None,
+            domain: Domain::Embedded,
         };
-        let nvic_card = &TOPIC_SUGGESTIONS[1]; // Interrupt Architecture & NVIC
+        let nvic_card = &EMBEDDED_TOPICS[1]; // Interrupt Architecture & NVIC
         assert!(find_existing_lesson(nvic_card, &[nvic_meta]).is_some());
 
         // Case-insensitive matching
@@ -404,15 +466,16 @@ mod tests {
             summary: "PWM signals".to_string(),
             from_topic: None,
             created_at: None,
+            domain: Domain::Embedded,
         };
-        let timer_card = &TOPIC_SUGGESTIONS[5]; // Hardware Timers & PWM Generation
+        let timer_card = &EMBEDDED_TOPICS[5]; // Hardware Timers & PWM Generation
         assert!(find_existing_lesson(timer_card, &[timer_meta]).is_some());
     }
 
     #[test]
     fn test_compute_dynamic_explore_cards_empty_library() {
-        let cards = compute_dynamic_explore_cards(&[]);
-        assert_eq!(cards.len(), TOPIC_SUGGESTIONS.len());
+        let cards = compute_dynamic_explore_cards(&[], Domain::Embedded);
+        assert_eq!(cards.len(), EMBEDDED_TOPICS.len());
         for card in &cards {
             assert!(!card.is_new_recommendation);
             assert_eq!(card.badge, "Core topic");
@@ -422,7 +485,7 @@ mod tests {
     #[test]
     fn test_compute_dynamic_explore_cards_all_core_in_library() {
         // Populate all 8 core topics as existing lessons
-        let all_core: Vec<LessonMeta> = TOPIC_SUGGESTIONS
+        let all_core: Vec<LessonMeta> = EMBEDDED_TOPICS
             .iter()
             .enumerate()
             .map(|(i, t)| LessonMeta {
@@ -431,10 +494,11 @@ mod tests {
                 summary: t.desc.to_string(),
                 from_topic: Some(t.prompt.to_string()),
                 created_at: None,
+                domain: Domain::Embedded,
             })
             .collect();
 
-        let cards = compute_dynamic_explore_cards(&all_core);
+        let cards = compute_dynamic_explore_cards(&all_core, Domain::Embedded);
         // Since no custom suggestions in DB and all core topics are generated, cards should be empty
         assert!(cards.is_empty(), "All generated topics should produce empty cards list to trigger completion banner");
     }
@@ -454,6 +518,7 @@ mod tests {
                 serde_json::json!({ "topic": "I2C Bus Protocol", "pct": 88 }),
             ]),
             created_at: Some(1700000000),
+            domain: Domain::Embedded,
         };
         let _ = db::save_lesson(&parent_lesson);
 
@@ -466,10 +531,11 @@ mod tests {
                 summary: "Inter-Integrated Circuit".to_string(),
                 from_topic: Some("I2C Bus Protocol".to_string()),
                 created_at: Some(1700000001),
+                domain: Domain::Embedded,
             },
         ];
 
-        let cards = compute_dynamic_explore_cards(&lessons);
+        let cards = compute_dynamic_explore_cards(&lessons, Domain::Embedded);
         // "Quad-SPI and Octal-SPI Flash" should be surfaced as a new recommendation
         let qspi_card = cards.iter().find(|c| c.title == "Quad-SPI and Octal-SPI Flash");
         assert!(qspi_card.is_some(), "Next suggestion Quad-SPI should be surfaced");

@@ -158,6 +158,8 @@ pub fn SettingsModal(
                         gcp_project: gcp_project.read().trim().to_string(),
                         font: font.read().clone(),
                         speed_migrated: Some(true),
+                        domain: settings.read().domain,
+                        domain_chosen: settings.read().domain_chosen,
                     };
                     settings.set(new_settings.clone());
                     let _ = document::eval(&format!("document.body.dataset.font = {:?};", new_settings.font));
@@ -430,7 +432,7 @@ pub fn SettingsModal(
                         onclick: move |_| {
                             if *delete_all_armed.read() {
                                 delete_all_armed.set(false);
-                                let _ = crate::db::delete_all_lessons();
+                                let _ = crate::db::delete_all_lessons(settings.read().domain);
                                 lessons.write().clear();
                                 completed.write().clear();
                             } else {

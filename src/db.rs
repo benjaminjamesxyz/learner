@@ -44,8 +44,19 @@ pub fn init_schema_only(conn: &Connection) -> Result<(), String> {
             quiz_json TEXT,
             related_json TEXT,
             from_topic TEXT,
-            created_at INTEGER
+            created_at INTEGER,
+            domain TEXT NOT NULL DEFAULT 'embedded'
         );
+        "#,
+    ).map_err(|e| format!("failed to init schema: {e}"))?;
+    // Migration for databases created before domains existed. Best-effort:
+    // "duplicate column name" on already-migrated DBs is ignored.
+    let _ = conn.execute(
+        "ALTER TABLE lessons ADD COLUMN domain TEXT NOT NULL DEFAULT 'embedded'",
+        [],
+    );
+    conn.execute_batch(
+        r#"
         CREATE INDEX IF NOT EXISTS idx_lessons_created_at ON lessons (created_at);
         CREATE INDEX IF NOT EXISTS idx_lessons_title ON lessons (title);
 
@@ -144,8 +155,8 @@ fn insert_lesson_tx(tx: &Connection, l: &Lesson) -> Result<(), String> {
     let quiz_json = serde_json::to_string(&l.quiz).unwrap_or_default();
     let related_json = l.related.as_ref().map(|r| serde_json::to_string(r).unwrap_or_default()).unwrap_or_default();
     tx.prepare_cached(
-        "INSERT OR REPLACE INTO lessons (id, title, summary, body, quiz_json, related_json, from_topic, created_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        "INSERT OR REPLACE INTO lessons (id, title, summary, body, quiz_json, related_json, from_topic, created_at, domain) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ).map_err(|e| e.to_string())?
         .execute(params![
             l.id,
@@ -155,7 +166,8 @@ fn insert_lesson_tx(tx: &Connection, l: &Lesson) -> Result<(), String> {
             quiz_json,
             related_json,
             l.from_topic,
-            l.created_at
+            l.created_at,
+            l.domain.as_str(),
         ]
     ).map_err(|e| format!("failed to insert lesson: {e}"))?;
     Ok(())
@@ -170,8 +182,14 @@ pub fn save_lesson(l: &Lesson) -> Result<(), String> {
     save_lesson_conn(&conn, l)
 }
 
+fn lesson_domain(col: Option<String>) -> crate::state::Domain {
+    col.as_deref()
+        .and_then(crate::state::Domain::from_str_opt)
+        .unwrap_or_default()
+}
+
 pub fn get_lesson_metas_conn(conn: &Connection) -> Result<Vec<LessonMeta>, String> {
-    let mut stmt = conn.prepare_cached("SELECT id, title, summary, from_topic, created_at FROM lessons ORDER BY created_at ASC")
+    let mut stmt = conn.prepare_cached("SELECT id, title, summary, from_topic, created_at, domain FROM lessons ORDER BY created_at ASC")
         .map_err(|e| e.to_string())?;
     let rows = stmt.query_map([], |row| {
         Ok(LessonMeta {
@@ -180,6 +198,7 @@ pub fn get_lesson_metas_conn(conn: &Connection) -> Result<Vec<LessonMeta>, Strin
             summary: row.get(2)?,
             from_topic: row.get(3)?,
             created_at: row.get(4)?,
+            domain: lesson_domain(row.get(5).ok()),
         })
     }).map_err(|e| e.to_string())?;
 
@@ -195,9 +214,17 @@ pub fn get_lesson_metas() -> Result<Vec<LessonMeta>, String> {
     get_lesson_metas_conn(&conn)
 }
 
+/// Metas scoped to one learning domain (what the sidebar/explore show).
+pub fn get_lesson_metas_for(domain: crate::state::Domain) -> Vec<LessonMeta> {
+    match get_lesson_metas() {
+        Ok(all) => all.into_iter().filter(|m| m.domain == domain).collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
 pub fn get_lesson_conn(conn: &Connection, id: &str) -> Option<Lesson> {
     let mut stmt = match conn.prepare_cached(
-        "SELECT id, title, summary, body, quiz_json, related_json, from_topic, created_at FROM lessons WHERE id = ?"
+        "SELECT id, title, summary, body, quiz_json, related_json, from_topic, created_at, domain FROM lessons WHERE id = ?"
     ) {
         Ok(s) => s,
         Err(_) => return None,
@@ -218,6 +245,7 @@ pub fn get_lesson_conn(conn: &Connection, id: &str) -> Option<Lesson> {
                 related,
                 from_topic: row.get(6)?,
                 created_at: row.get(7)?,
+                domain: lesson_domain(row.get(8).ok()),
             })
         }
     ).ok()
@@ -240,19 +268,27 @@ pub fn delete_lesson(id: &str) -> Result<(), String> {
     delete_lesson_conn(&conn, id)
 }
 
-pub fn delete_all_lessons_conn(conn: &Connection) -> Result<(), String> {
-    conn.execute_batch(
-        "DELETE FROM lessons; \
-         DELETE FROM progress; \
-         DELETE FROM app_state WHERE key = 'current_id'; \
-         INSERT OR REPLACE INTO app_state (key, value) VALUES ('seeded', '1');"
+pub fn delete_all_lessons_conn(conn: &Connection, domain: crate::state::Domain) -> Result<(), String> {
+    // Scoped to one learning domain: the other library survives.
+    conn.execute("DELETE FROM lessons WHERE domain = ?", params![domain.as_str()]).map_err(|e| e.to_string())?;
+    conn.execute(
+        "DELETE FROM progress WHERE lesson_id NOT IN (SELECT id FROM lessons)",
+        [],
+    ).map_err(|e| e.to_string())?;
+    conn.execute(
+        "DELETE FROM app_state WHERE key = 'current_id' AND value NOT IN (SELECT id FROM lessons)",
+        [],
+    ).map_err(|e| e.to_string())?;
+    conn.execute(
+        "INSERT OR REPLACE INTO app_state (key, value) VALUES ('seeded', '1')",
+        [],
     ).map_err(|e| e.to_string())?;
     Ok(())
 }
 
-pub fn delete_all_lessons() -> Result<(), String> {
+pub fn delete_all_lessons(domain: crate::state::Domain) -> Result<(), String> {
     let conn = open_connection()?;
-    delete_all_lessons_conn(&conn)
+    delete_all_lessons_conn(&conn, domain)
 }
 
 pub fn get_completed_conn(conn: &Connection) -> Vec<String> {
@@ -358,7 +394,7 @@ pub fn get_settings() -> Settings {
 }
 
 pub fn export_all_json_conn(conn: &Connection) -> Result<String, String> {
-    let mut stmt = conn.prepare("SELECT id, title, summary, body, quiz_json, related_json, from_topic, created_at FROM lessons ORDER BY created_at ASC")
+    let mut stmt = conn.prepare("SELECT id, title, summary, body, quiz_json, related_json, from_topic, created_at, domain FROM lessons ORDER BY created_at ASC")
         .map_err(|e| e.to_string())?;
     let rows = stmt.query_map([], |row| {
         let q_str: String = row.get(4).unwrap_or_default();
@@ -374,6 +410,7 @@ pub fn export_all_json_conn(conn: &Connection) -> Result<String, String> {
             related,
             from_topic: row.get(6)?,
             created_at: row.get(7)?,
+            domain: lesson_domain(row.get(8).ok()),
         })
     }).map_err(|e| e.to_string())?;
 
@@ -437,6 +474,7 @@ mod tests {
                 for i in 0..lessons_per_writer {
                     let id = format!("writer_{w}_lesson_{i}");
                     let lesson = Lesson {
+                        domain: crate::state::Domain::Embedded,
                         id: id.clone(),
                         title: format!("Concurrent Title {w}-{i}"),
                         summary: format!("Summary {w}-{i}"),
@@ -532,6 +570,7 @@ mod tests {
 
         for (id, title, summary, body) in &test_cases {
             let lesson = Lesson {
+                domain: crate::state::Domain::Embedded,
                 id: id.to_string(),
                 title: title.to_string(),
                 summary: summary.to_string(),
@@ -568,6 +607,7 @@ mod tests {
         // Test huge 100,000 character payload
         let huge_body = "STM32 Register Config Line: 0x40021000 |= (1 << 5);\n".repeat(2000);
         let huge_lesson = Lesson {
+            domain: crate::state::Domain::Embedded,
             id: "huge_payload_lesson".to_string(),
             title: "Huge Payload Test".to_string(),
             summary: "100KB body test".to_string(),
@@ -611,6 +651,7 @@ mod tests {
         let mut lessons = Vec::with_capacity(total_lessons);
         for i in 0..total_lessons {
             lessons.push(Lesson {
+                domain: crate::state::Domain::Embedded,
                 id: format!("bench_lesson_{i:04}"),
                 title: format!("Microcontroller Peripheral #{i}: UART/SPI/I2C/DMA Hardware Interfacing"),
                 summary: format!("Comprehensive architectural notes and timing diagrams for peripheral #{i}."),
@@ -674,6 +715,7 @@ mod tests {
         let start_individual = std::time::Instant::now();
         for i in 0..50 {
             let ind_lesson = Lesson {
+                domain: crate::state::Domain::Embedded,
                 id: format!("ind_lesson_{i:04}"),
                 title: format!("Individual Insert {i}"),
                 summary: "Testing individual commit latency".into(),
@@ -720,6 +762,7 @@ mod tests {
 
         // 1. save_lesson & UPSERT consistency
         let l1 = Lesson {
+            domain: crate::state::Domain::Embedded,
             id: "lesson_crud_test".to_string(),
             title: "Original Title".to_string(),
             summary: "Original Summary".to_string(),
@@ -734,6 +777,7 @@ mod tests {
         assert_eq!(fetched1.title, "Original Title");
 
         let l1_updated = Lesson {
+            domain: crate::state::Domain::Embedded,
             id: "lesson_crud_test".to_string(),
             title: "Updated Title".to_string(),
             summary: "Updated Summary".to_string(),
@@ -773,6 +817,7 @@ mod tests {
         // 4. delete_all_lessons consistency
         for i in 0..10 {
             let l = Lesson {
+                domain: crate::state::Domain::Embedded,
                 id: format!("bulk_{i}"),
                 title: format!("Bulk Lesson {i}"),
                 summary: "Bulk summary".to_string(),
@@ -792,7 +837,7 @@ mod tests {
         assert_eq!(get_lesson_metas_conn(&conn).unwrap().len(), 10);
         assert_eq!(get_completed_conn(&conn).len(), 4); // 0, 3, 6, 9
 
-        delete_all_lessons_conn(&conn).expect("delete_all_lessons");
+        delete_all_lessons_conn(&conn, crate::state::Domain::Embedded).expect("delete_all_lessons");
         assert_eq!(get_lesson_metas_conn(&conn).unwrap().len(), 0, "all lessons must be wiped");
         assert_eq!(get_completed_conn(&conn).len(), 0, "all progress must be wiped");
         let curr: Option<String> = conn.query_row("SELECT value FROM app_state WHERE key = 'current_id'", [], |r| r.get(0)).ok();
@@ -869,6 +914,51 @@ mod tests {
     }
 
     #[test]
+    fn test_domain_scoping_and_migration() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "embedded_learner_dom_{}",
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let db_file = temp_dir.join("domain_test.db");
+        let conn = open_connection_at(&db_file).unwrap();
+        // Legacy schema (no domain column): migration must add it and default rows to Embedded.
+        let _ = conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS lessons (id TEXT PRIMARY KEY, title TEXT NOT NULL, summary TEXT, body TEXT NOT NULL, quiz_json TEXT, related_json TEXT, from_topic TEXT, created_at INTEGER);"
+        );
+        init_schema_only(&conn).unwrap();
+        let legacy = Lesson {
+            domain: crate::state::Domain::Embedded,
+            id: "legacy-1".to_string(),
+            title: "Legacy Lesson".to_string(),
+            summary: "S".to_string(),
+            body: "B".to_string(),
+            from_topic: None,
+            quiz: vec![],
+            related: None,
+            created_at: Some(1),
+        };
+        save_lesson_conn(&conn, &legacy).unwrap();
+        let metas = get_lesson_metas_conn(&conn).unwrap();
+        assert_eq!(metas.len(), 1);
+        assert_eq!(metas[0].domain, crate::state::Domain::Embedded);
+
+        // A systems-design lesson lands in its own scope.
+        let mut sd = legacy.clone();
+        sd.id = "sd-1".to_string();
+        sd.domain = crate::state::Domain::SystemsDesign;
+        save_lesson_conn(&conn, &sd).unwrap();
+        let count_in = |d| get_lesson_metas_conn(&conn).unwrap().into_iter().filter(|m| m.domain == d).count();
+        assert_eq!(count_in(crate::state::Domain::Embedded), 1);
+        assert_eq!(count_in(crate::state::Domain::SystemsDesign), 1);
+
+        // delete_all is domain-scoped: embedded dies, systems design survives.
+        delete_all_lessons_conn(&conn, crate::state::Domain::Embedded).unwrap();
+        assert_eq!(count_in(crate::state::Domain::Embedded), 0);
+        assert_eq!(count_in(crate::state::Domain::SystemsDesign), 1);
+        let _ = std::fs::remove_file(&db_file);
+    }
+
+    #[test]
     fn test_two_stage_delete_safety_simulation() {
         let temp_dir = std::env::temp_dir().join(format!(
             "embedded_learner_del_{}",
@@ -881,8 +971,11 @@ mod tests {
              CREATE TABLE IF NOT EXISTS progress (lesson_id TEXT PRIMARY KEY);
              CREATE TABLE IF NOT EXISTS app_state (key TEXT PRIMARY KEY, value TEXT);"
         );
+        // Simulates a pre-domain DB: run the real migration to add the domain column.
+        init_schema_only(&conn).unwrap();
 
         let sample = Lesson {
+            domain: crate::state::Domain::Embedded,
             id: "test-del-safe-1".to_string(),
             title: "Test Delete Title".to_string(),
             summary: "Summary".to_string(),
@@ -911,7 +1004,7 @@ mod tests {
         // Stage 2: armed = true -> second click triggers deletion.
         if armed {
             armed = false;
-            delete_all_lessons_conn(&conn).unwrap();
+            delete_all_lessons_conn(&conn, crate::state::Domain::Embedded).unwrap();
         }
         assert!(!armed);
         let final_count: i64 = conn.query_row("SELECT COUNT(*) FROM lessons", [], |r| r.get(0)).unwrap();
@@ -932,8 +1025,11 @@ mod tests {
         let _ = conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS lessons (id TEXT PRIMARY KEY, title TEXT NOT NULL, summary TEXT, body TEXT NOT NULL, quiz_json TEXT, related_json TEXT, from_topic TEXT, created_at INTEGER);"
         );
+        // Simulates a pre-domain DB: run the real migration to add the domain column.
+        init_schema_only(&conn).unwrap();
 
         let l1 = Lesson {
+            domain: crate::state::Domain::Embedded,
             id: "les-uart-1".to_string(),
             title: "UART Hardware Protocol".to_string(),
             summary: "Asynchronous serial communication".to_string(),
@@ -1006,7 +1102,7 @@ mod empty_library_tests {
         // User deletes everything (UI path)
         {
             let conn = open_connection_at(&db_file).unwrap();
-            delete_all_lessons_conn(&conn).unwrap();
+            delete_all_lessons_conn(&conn, crate::state::Domain::Embedded).unwrap();
             assert!(get_lesson_metas_conn(&conn).unwrap().is_empty());
         }
 
