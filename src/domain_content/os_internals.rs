@@ -10,6 +10,7 @@ The lesson body must be GitHub-flavored markdown with:
   - kernel paths (syscall entry→dispatch→handler→return) and lifecycle state machines (process states, page reclaim) → ```mermaid flowchart TD/LR or stateDiagram-v2
   - interactions between process, kernel, and disk (fork/exec, writeback, OOM kill) → ```mermaid sequenceDiagram
   - task_struct/mm_struct style relationships → ```mermaid classDiagram, sparingly
+  - fixed-width kernel data layouts (page-table entry PTE bits, page flags, mmap protection bits) → ```bitfield containing strict JSON ({"bits": 64, "fields": [{"name": "P", "bits": 1, "attr": "present"}, {"name": "RW", "bits": 1}, {"name": "addr", "bits": 40}, {"name": "-", "bits": 3, "attr": "rsvd"}]} ; "bits" = lane width (64 for PTEs), fields flow left-to-right and wrap across lanes, "desc" = hover tooltip)
   - CRITICAL Mermaid rules: ALWAYS wrap node text in double quotes (e.g. A["Syscall Entry (trampoline)"]). Never put bare parentheses, colons, or arrows inside node or edge labels. Never use semicolons inside sequence diagram messages. NEVER use WaveDrom — there are no hardware timing diagrams here.
 - kernel data-structure layouts and tunables (vm.overcommit_memory, dirty_ratio) as markdown tables, not prose walls
 - code examples: C for syscall/page-table/journal examples (readable, not driver-grade), plus shell sessions with strace, perf, bpftrace, /proc and /sys reads

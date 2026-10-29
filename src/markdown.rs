@@ -25,6 +25,9 @@ pub fn render_markdown(md: &str) -> String {
                 if l == "wavedrom" || l == "waveform" || l == "wave" || l == "timing" {
                     in_custom_block = Some("wavedrom".to_string());
                     custom_block_text.clear();
+                } else if matches!(l.as_str(), "bitfield" | "bit-field" | "register" | "reg" | "packet" | "header" | "layout") {
+                    in_custom_block = Some("bitfield".to_string());
+                    custom_block_text.clear();
                 } else if l == "mermaid" {
                     in_custom_block = Some("mermaid".to_string());
                     custom_block_text.clear();
@@ -88,6 +91,18 @@ mod tests {
         let html = render_markdown(md);
         assert!(html.contains("<h1>Title</h1>"));
         assert!(html.contains("<strong>world</strong>"));
+    }
+
+    #[test]
+    fn test_render_bitfield_aliases() {
+        let md = "```packet\n{reg: [{bits: 4, name: 'ver'}]}\n```";
+        let html = render_markdown(md);
+        assert!(html.contains(r#"<div class="language-bitfield"><pre><code class="language-bitfield">"#));
+        // wavedrom timing aliases must NOT be captured by the bitfield route
+        let md2 = "```timing\n{signal: []}\n```";
+        let html2 = render_markdown(md2);
+        assert!(html2.contains("language-wavedrom"));
+        assert!(!html2.contains("language-bitfield"));
     }
 
     #[test]

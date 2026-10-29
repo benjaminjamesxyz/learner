@@ -8,6 +8,7 @@ The lesson body must be GitHub-flavored markdown with:
 - the key concepts covered thoroughly: pipeline stages, cache geometry, TLB structure, DRAM timing parameters — with real numbers (cycle counts, ns latencies at 3GHz, line sizes, associativity) and real structure names (MESI, tRCD/tCL/tRP, gshare, TAGE)
 - any diagram as a fenced block, never ASCII art, and MUST be complete and syntactically valid (never partial or cut off):
   - anything clocked (pipeline stage overlap with stalls, clock/state timing, DRAM RAS/CAS signal timing) → ```wavedrom containing complete, strict JSON ({"signal":[{"name":"CLK","wave":"p...."},{"name":"IF","wave":"x.=x.","data":["inst"]}]} ; wave codes: 0/1 levels, p/n clock, x don't-care, z high-Z, 23456789 data placeholders paired with a "data" array, = repeats previous)
+  - instruction encodings, page-table entries, descriptor/MSR/CPUID register layouts → ```bitfield containing strict JSON ({"bits": 32, "fields": [{"name": "opcode", "bits": 7, "attr": "RO"}, {"name": "rd", "bits": 5}, {"name": "-", "bits": 3, "attr": "rsvd"}]} ; "bits" = lane width, fields flow left-to-right and wrap across lanes, "-" = reserved, "desc" = hover tooltip)
   - state transitions (MESI states, FSM state diagrams) → ```mermaid stateDiagram-v2
   - translation / address-split / data flows → ```mermaid flowchart TD/LR
   - core-to-core snooping or multi-agent exchanges → ```mermaid sequenceDiagram

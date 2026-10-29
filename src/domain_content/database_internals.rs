@@ -10,6 +10,7 @@ The lesson body must be GitHub-flavored markdown with:
   - write path (WAL append → memtable → flush → compaction) and data flow → ```mermaid flowchart TD/LR
   - two-transaction anomaly interleavings and crash-recovery replay → ```mermaid sequenceDiagram
   - index/page layout relationships → ```mermaid classDiagram
+  - on-disk record/page/tuple header layouts (slotted page header, index entry, MVCC tuple header with xmin/xmax/infomask) → ```bitfield containing strict JSON ({"bits": 32, "fields": [{"name": "xmin", "bits": 32}, {"name": "t_cid", "bits": 16}, {"name": "t_infomask", "bits": 16}]} ; "bits" = lane width, fields flow left-to-right and wrap across lanes, "-" = reserved, "desc" = hover tooltip)
   - timing for latch contention and group-commit fsync batching → ```wavedrom containing complete, strict JSON ({"signal":[{"name":"fsync","wave":"0.1.0..."},{"name":"commits","wave":"x3=x3","data":["t1","t2"]}]})
   - CRITICAL Mermaid rules: ALWAYS wrap node text in double quotes (e.g. A["Buffer Pool (8KB pages)"]). Never put bare parentheses, colons, or arrows inside node or edge labels. Never use semicolons inside sequence diagram messages.
 - page/log-record/version layouts as markdown tables, not ASCII art

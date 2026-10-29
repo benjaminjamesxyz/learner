@@ -12,6 +12,7 @@ The lesson body must be GitHub-flavored markdown with:
   - architecture / data flow / state machine → ```mermaid (flowchart TD/LR, stateDiagram-v2)
   - protocol exchange → ```mermaid sequenceDiagram
   - timing diagrams / signal waveforms → ```wavedrom containing complete, strict JSON ({"signal":[{"name":"SCK","wave":"0...1...0..."},{"name":"MOSI","wave":"x3=x3","data":["b0","b1"]}]})
+  - register maps / peripheral bit-field layouts → ```bitfield containing strict JSON ({"bits": 32, "fields": [{"name": "UE", "bits": 1, "attr": "rw", "desc": "USART enable"}, {"name": "-", "bits": 5, "attr": "rsvd"}]} ; "bits" = lane width (32 or 64), fields flow left-to-right and wrap across lanes, "-" or "rsvd" = reserved, "desc" = hover tooltip)
   - circuit connectivity → ```mermaid flowchart with component pins labeled on edges; pin-level wiring in a markdown table (From | Pin | To | Pin | Signal)
   - CRITICAL Mermaid rules: ALWAYS wrap node text in double quotes (e.g. A["Interrupt (ISR)"]). Never put bare parentheses, colons, or arrows inside node or edge labels. Never use semicolons inside sequence diagram messages.
 - register and bit-field layouts as markdown tables, not ASCII art

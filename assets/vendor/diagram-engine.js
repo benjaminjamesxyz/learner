@@ -40,6 +40,88 @@
     }
   }
 
+  function repairBitfield(src) {
+    let s = (src || "").trim();
+    s = s.replace(/^```(?:bitfield|bit-field|register|reg|packet|header|layout|json)?\s*/i, "").replace(/```\s*$/, "").trim();
+    s = s.replace(/\/\/.*$/gm, "");
+    s = s.replace(/\/\*[\s\S]*?\*\//g, "");
+    s = s.replace(/'/g, '"');
+    s = s.replace(/,\s*([}\]])/g, "$1");
+    s = s.replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":');
+    let obj = JSON.parse(s);
+    if (Array.isArray(obj)) obj = { fields: obj };
+    const fields = obj.fields || obj.reg;
+    if (!Array.isArray(fields)) throw new Error("bitfield: no fields array");
+    obj.fields = fields
+      .filter((f) => f && (f.bits || f.b))
+      .map((f) => ({ name: f.name || f.n || "-", bits: Math.max(1, f.bits || f.b | 0), attr: f.attr || f.a, desc: f.desc || f.description }));
+    if (!obj.fields.length) throw new Error("bitfield: empty fields");
+    obj.bits = obj.bits | 0 || (obj.config && obj.config.bits | 0) || 32;
+    return obj;
+  }
+
+  // Bit-field / packet-header layout renderer: lanes of config.bits width,
+  // fields flow left→right and wrap without splitting across lanes.
+  function renderBitfield(stage, spec) {
+    const NS = "http://www.w3.org/2000/svg";
+    const laneBits = Math.min(128, Math.max(8, spec.bits));
+    const bitW = 26, laneH = 64, idxH = 20, pad = 6;
+    const lanes = [];
+    let cur = [], used = 0;
+    for (const f of spec.fields) {
+      if (used + f.bits > laneBits && used > 0) { lanes.push(cur); cur = []; used = 0; }
+      cur.push({ ...f, lo: used, hi: used + f.bits - 1 });
+      used += f.bits;
+    }
+    if (cur.length) lanes.push(cur);
+    const W = laneBits * bitW + pad * 2;
+    const H = lanes.length * (idxH + laneH) + pad * 2;
+    const el = (tag, attrs, text) => {
+      const n = document.createElementNS(NS, tag);
+      for (const k in attrs) n.setAttribute(k, attrs[k]);
+      if (text != null) n.textContent = text;
+      return n;
+    };
+    const isReserved = (n) => !n || n === "-" || /^r(eserved|svd)/i.test(n);
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, style: "width:100%;height:auto;font-family:Inter,'Noto Sans',sans-serif" });
+    let y = pad;
+    for (const lane of lanes) {
+      const top = y + idxH;
+      svg.appendChild(el("text", { x: pad, y: y + 13, fill: "#9aa7bb", "font-size": 12 }, String(laneBits - 1)));
+      svg.appendChild(el("text", { x: W - pad, y: y + 13, fill: "#9aa7bb", "font-size": 12, "text-anchor": "end" }, "0"));
+      for (const f of lane) {
+        const x = pad + f.lo * bitW, w = f.bits * bitW;
+        const rsvd = isReserved(f.name);
+        const rect = el("rect", {
+          x, y: top, width: w, height: laneH,
+          fill: rsvd ? "#1a212c" : "#2b3648", stroke: "#4b5a70", "stroke-width": 1,
+        });
+        const tip = el("title", {}, `${f.name || "?"} [${f.hi}:${f.lo}]${f.attr ? " " + f.attr : ""}${f.desc ? " — " + f.desc : ""}`);
+        rect.appendChild(tip);
+        svg.appendChild(rect);
+        let label = rsvd ? "rsvd" : String(f.name);
+        let fs = 15;
+        const fits = (t, size) => t.length * size * 0.62 <= w - 8;
+        if (!fits(label, fs)) fs = 11;
+        if (!fits(label, fs)) label = label.slice(0, Math.max(1, Math.floor((w - 8) / (fs * 0.62))) - 1) + "…";
+        svg.appendChild(el("text", {
+          x: x + w / 2, y: top + laneH / 2 - 2, fill: rsvd ? "#7b879b" : "#e6eaf0",
+          "font-size": fs, "font-weight": 600, "text-anchor": "middle",
+        }, label));
+        svg.appendChild(el("text", {
+          x: x + w / 2, y: top + laneH / 2 + 14, fill: "#9aa7bb", "font-size": 10, "text-anchor": "middle",
+        }, `${f.hi}:${f.lo}`));
+        if (f.attr && w >= 40) {
+          svg.appendChild(el("text", {
+            x: x + w - 4, y: top + 12, fill: "#9aa7bb", "font-size": 9, "text-anchor": "end",
+          }, String(f.attr)));
+        }
+      }
+      y += idxH + laneH;
+    }
+    stage.appendChild(svg);
+  }
+
   function repairMermaid(src) {
     if (!src || !src.trim()) return "";
     let cleanSrc = src.trim();
@@ -411,6 +493,7 @@
     const blocks = container.querySelectorAll(
       "pre code.language-mermaid, pre code.language-wavedrom, pre code.language-waveform, pre code.language-wave, pre code.language-timing, " +
       ".language-mermaid pre code, .language-wavedrom pre code, .language-waveform pre code, .language-wave pre code, .language-timing pre code, " +
+      "pre code.language-bitfield, .language-bitfield pre code, " +
       "pre code.language-json, .language-json pre code"
     );
     
@@ -418,6 +501,27 @@
       const pre = code.closest("pre");
       if (!pre || pre.dataset.rendered === "1") continue;
       const src = code.textContent;
+
+      const isBf = code.classList.contains("language-bitfield")
+        || pre.parentElement?.classList.contains("language-bitfield");
+      if (isBf) {
+        pre.dataset.rendered = "1";
+        const wrap = document.createElement("div");
+        wrap.className = "diagram-wrap bitfield";
+        const stage = document.createElement("div");
+        stage.className = "diagram-stage";
+        wrap.appendChild(stage);
+        pre.replaceWith(wrap);
+        try {
+          const spec = repairBitfield(src);
+          renderBitfield(stage, spec);
+          attachDiagramViewer(wrap, stage, "Bit-Field / Layout Diagram");
+        } catch (e) {
+          console.error("bitfield render failed:", e);
+          renderDiagramError(wrap, "bitfield", src);
+        }
+        continue;
+      }
 
       const isWdClass = code.classList.contains("language-wavedrom")
         || code.classList.contains("language-waveform")

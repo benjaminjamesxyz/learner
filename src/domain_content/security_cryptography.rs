@@ -10,6 +10,7 @@ The lesson body must be GitHub-flavored markdown with:
   - protocol flows (TLS handshake, OAuth redirects, DH exchange) → ```mermaid sequenceDiagram — message order is the lesson
   - decision paths (certificate chain validation, threat-model branches) → ```mermaid flowchart TD/LR
   - X.509 extension structure → ```mermaid classDiagram, used rarely
+  - wire-format headers & nonce/IV layouts (TLS record header, GCM nonce construction, AEAD associated-data layout) → ```bitfield containing strict JSON ({"bits": 32, "fields": [{"name": "type", "bits": 8}, {"name": "version", "bits": 16}, {"name": "length", "bits": 16}]} ; "bits" = lane width, fields flow left-to-right and wrap across lanes, "desc" = hover tooltip)
   - CRITICAL Mermaid rules: ALWAYS wrap node text in double quotes (e.g. A["CA (WebPKI root)"]). Never put bare parentheses, colons, or arrows inside node or edge labels. Never use semicolons inside sequence diagram messages.
   - byte/memory layouts (stack frames, nonce||ciphertext storage format) → ASCII diagrams inside code blocks
 - tables for parameters, token lifetimes, mitigation layers, and comparison of variants

@@ -9,6 +9,7 @@ The lesson body must be GitHub-flavored markdown with:
 - every protocol exchange as a ```mermaid sequenceDiagram, never ASCII art, and MUST be complete and syntactically valid (never partial or cut off):
   - handshakes and packet flows (TCP handshake/teardown, ARP, DNS resolution, TLS 1.3, QUIC, NAT hole punching) → ```mermaid sequenceDiagram with arrows annotated by packet names and flags (e.g. Client->>Server: SYN seq=x)
   - decision paths (routing longest-prefix lookup, congestion-control state machine, forwarding vs routing) → ```mermaid flowchart TD/LR or stateDiagram-v2
+  - packet headers & wire formats (IPv4/IPv6, TCP, UDP, Ethernet frame, TLS record, DNS message) → ```bitfield containing strict JSON ({"bits": 32, "fields": [{"name": "version", "bits": 4}, {"name": "IHL", "bits": 4}, {"name": "DSCP", "bits": 6}, {"name": "-", "bits": 2, "attr": "rsvd"}]} ; "bits" = lane width, fields flow left-to-right and wrap across lanes, "desc" = hover tooltip; show real RFC field names)
   - CRITICAL Mermaid rules: ALWAYS wrap node text in double quotes (e.g. A["Recursive Resolver"]). Never put bare parentheses, colons, or arrows inside node or edge labels. Never use semicolons inside sequence diagram messages.
 - real CLI output shapes as fenced text blocks: tcpdump lines per phase, hex Ethernet frame layout, `dig +trace` walkthrough, `ss -i` window fields, `ip route` output, conntrack table excerpts, and header field tables as markdown tables
 - any claimed number (MTU 1500, MSL 30s, 1-RTT TLS) must appear in the shown output or be explicitly derived
