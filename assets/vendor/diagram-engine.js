@@ -15,7 +15,25 @@
     s = s.replace(/\/\*[\s\S]*?\*\//g, "");
     s = s.replace(/'/g, '"');
     s = s.replace(/,\s*([}\]])/g, "$1");
-    s = s.replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":');
+    // Quote unquoted keys, but only outside string literals — values like
+    // "(00: P2M, 01: M2P)" contain word:colons that must stay literal.
+    {
+      let out = "";
+      let inStr = false;
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        out += ch;
+        if (ch === '"') { inStr = !inStr; continue; }
+        if (!inStr && /[{,\[]/.test(ch)) {
+          const m2 = s.slice(i + 1).match(/^(\s*)([a-zA-Z0-9_]+)(\s*:)/);
+          if (m2) {
+            out += m2[1] + '"' + m2[2] + '"' + m2[3];
+            i += m2[0].length - 1;
+          }
+        }
+      }
+      s = out;
+    }
 
     let trimmed = s.trim();
     if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
@@ -47,7 +65,25 @@
     s = s.replace(/\/\*[\s\S]*?\*\//g, "");
     s = s.replace(/'/g, '"');
     s = s.replace(/,\s*([}\]])/g, "$1");
-    s = s.replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":');
+    // Quote unquoted keys, but only outside string literals — values like
+    // "(00: P2M, 01: M2P)" contain word:colons that must stay literal.
+    {
+      let out = "";
+      let inStr = false;
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        out += ch;
+        if (ch === '"') { inStr = !inStr; continue; }
+        if (!inStr && /[{,\[]/.test(ch)) {
+          const m2 = s.slice(i + 1).match(/^(\s*)([a-zA-Z0-9_]+)(\s*:)/);
+          if (m2) {
+            out += m2[1] + '"' + m2[2] + '"' + m2[3];
+            i += m2[0].length - 1;
+          }
+        }
+      }
+      s = out;
+    }
     let obj = JSON.parse(s);
     if (Array.isArray(obj)) obj = { fields: obj };
     const fields = obj.fields || obj.reg;
@@ -169,6 +205,10 @@
           line = line.slice(0, line.indexOf(l)) + prefix + msg;
         }
       } else {
+        // Quoted inline labels glued to arrows: `A -.-"text"--> B` is invalid
+        // mermaid; convert to the pipe form `A -.->|"text"| B`.
+        line = line.replace(/-\.-\s*"([^"]*)"\s*-{1,2}>/g, '-.->|"$1"|');
+        line = line.replace(/--\s*"([^"]*)"\s*->/g, '-->|"$1"|');
         // Fix link labels: --- |text| -> ---|"text"|
         line = line.replace(/(-->|---|-.->|==>)\s*\|([^|]+)\|/g, (match, arrow, text) => {
           let clean = text.trim().replace(/^"/, "").replace(/"$/, "").replace(/"/g, "'").replace(/;/g, " ");
