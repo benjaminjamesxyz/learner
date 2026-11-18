@@ -431,16 +431,20 @@ pub fn export_all_json() -> Result<String, String> {
 /// Import a library backup (the shape produced by export_all_json).
 /// Upserts every lesson by id; returns the number of lessons written.
 pub fn import_lessons_json(json: &str) -> Result<usize, String> {
+    let conn = open_connection()?;
+    import_lessons_json_conn(&conn, json)
+}
+
+pub fn import_lessons_json_conn(conn: &Connection, json: &str) -> Result<usize, String> {
     let lessons: Vec<Lesson> = serde_json::from_str(json)
         .map_err(|e| format!("not a valid library backup: {e}"))?;
     if lessons.is_empty() {
         return Err("backup contains no lessons".to_string());
     }
-    let conn = open_connection()?;
     let count = lessons.len();
     conn.execute_batch("BEGIN").map_err(|e| e.to_string())?;
     for l in &lessons {
-        if let Err(e) = save_lesson_conn(&conn, l) {
+        if let Err(e) = save_lesson_conn(conn, l) {
             let _ = conn.execute_batch("ROLLBACK");
             return Err(e);
         }
@@ -452,6 +456,55 @@ pub fn import_lessons_json(json: &str) -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_import_roundtrip_upsert() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "embedded_learner_import_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let db_file = temp_dir.join("import.db");
+        let conn = open_connection_at(&db_file).expect("open temp db");
+        init_schema_only(&conn).expect("schema");
+
+        // Seed one lesson, then export it as a backup.
+        let lesson = Lesson {
+            id: "imp-1".into(),
+            title: "Imported".into(),
+            summary: "s".into(),
+            body: "# B".into(),
+            quiz: vec![Question {
+                q: "Q?".into(),
+                options: vec!["a".into(), "b".into()],
+                answer: 1,
+                explain: "e".into(),
+            }],
+            related: None,
+            from_topic: Some("t".into()),
+            created_at: Some(0),
+            domain: crate::state::Domain::Embedded,
+        };
+        save_lesson_conn(&conn, &lesson).unwrap();
+        let backup = export_all_json_conn(&conn).unwrap();
+
+        // Fresh db: import the backup twice (idempotent upsert) and verify.
+        let conn2 = open_connection_at(&temp_dir.join("import2.db")).expect("open db2");
+        init_schema_only(&conn2).expect("schema2");
+        assert_eq!(import_lessons_json_conn(&conn2, &backup).unwrap(), 1);
+        assert_eq!(import_lessons_json_conn(&conn2, &backup).unwrap(), 1);
+        let metas = get_lesson_metas_conn(&conn2).unwrap();
+        assert_eq!(metas.len(), 1);
+        assert_eq!(metas[0].title, "Imported");
+
+        // Invalid payloads fail cleanly.
+        assert!(import_lessons_json_conn(&conn2, "not json").is_err());
+        assert!(import_lessons_json_conn(&conn2, "[]").is_err());
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
 
     #[test]
     fn test_db_init_and_metas() {
