@@ -965,3 +965,28 @@ fn android_files_dir() -> Option<PathBuf> {
         Some(PathBuf::from(jstr))
     }
 }
+
+/// Persisted window geometry so the desktop app reopens where the user left it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WindowState {
+    pub width: f64,
+    pub height: f64,
+    /// Wayland often denies inner_position; None means restore at WM default.
+    pub pos: Option<(f64, f64)>,
+    pub maximized: bool,
+}
+
+fn window_state_file_path() -> PathBuf {
+    app_data_dir().join("window_state.json")
+}
+
+pub fn load_window_state() -> Option<WindowState> {
+    let bytes = fs::read(window_state_file_path()).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+pub fn save_window_state(ws: &WindowState) {
+    if let Ok(json) = serde_json::to_string(ws) {
+        let _ = fs::write(window_state_file_path(), json);
+    }
+}

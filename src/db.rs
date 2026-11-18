@@ -428,6 +428,27 @@ pub fn export_all_json() -> Result<String, String> {
     export_all_json_conn(&conn)
 }
 
+/// Import a library backup (the shape produced by export_all_json).
+/// Upserts every lesson by id; returns the number of lessons written.
+pub fn import_lessons_json(json: &str) -> Result<usize, String> {
+    let lessons: Vec<Lesson> = serde_json::from_str(json)
+        .map_err(|e| format!("not a valid library backup: {e}"))?;
+    if lessons.is_empty() {
+        return Err("backup contains no lessons".to_string());
+    }
+    let conn = open_connection()?;
+    let count = lessons.len();
+    conn.execute_batch("BEGIN").map_err(|e| e.to_string())?;
+    for l in &lessons {
+        if let Err(e) = save_lesson_conn(&conn, l) {
+            let _ = conn.execute_batch("ROLLBACK");
+            return Err(e);
+        }
+    }
+    conn.execute_batch("COMMIT").map_err(|e| e.to_string())?;
+    Ok(count)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

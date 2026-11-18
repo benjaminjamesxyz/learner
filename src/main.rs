@@ -53,13 +53,28 @@ fn main() {
 
 #[cfg(not(target_os = "android"))]
 fn main() {
+    let mut wb = WindowBuilder::new()
+        .with_title("Embedded Systems Learner")
+        .with_inner_size(LogicalSize::new(1280.0, 800.0))
+        .with_window_icon(window_icon());
+
+    // Reopen at the user's last size/position; defaults above on first run.
+    // Android has no tao window: main() is desktop-only (cfg above).
+    if let Some(ws) = crate::state::load_window_state() {
+        if ws.maximized {
+            wb = wb.with_maximized(true);
+        } else if ws.width > 0.0 {
+            wb = wb.with_inner_size(dioxus::desktop::tao::dpi::PhysicalSize::new(
+                ws.width, ws.height,
+            ));
+            if let Some((x, y)) = ws.pos {
+                wb = wb.with_position(dioxus::desktop::tao::dpi::PhysicalPosition::new(x, y));
+            }
+        }
+    }
+
     let cfg = Config::new()
-        .with_window(
-            WindowBuilder::new()
-                .with_title("Embedded Systems Learner")
-                .with_inner_size(LogicalSize::new(1280.0, 800.0))
-                .with_window_icon(window_icon()),
-        )
+        .with_window(wb)
         .with_menu(None)
         .with_custom_head(build_custom_head());
 
@@ -289,6 +304,36 @@ fn do_generate_all(ctx: &TeachCtx, topics: &[String]) {
 #[component]
 fn App() -> Element {
     let _ = db::init_db().map_err(|e| eprintln!("[db] init failed: {e}"));
+
+    // Desktop only: persist window geometry. tao 0.34 has no per-window event
+    // hook, so poll cheaply and write only when the signature changes.
+    #[cfg(not(target_os = "android"))]
+    {
+        let tao_window = dioxus::desktop::use_window().window.clone();
+        spawn(async move {
+            let mut last = String::new();
+            loop {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                let maximized = tao_window.is_maximized();
+                let size = tao_window.inner_size();
+                let pos = tao_window
+                    .inner_position()
+                    .ok()
+                    .map(|p| (p.x as f64, p.y as f64));
+                let sig = format!("{maximized}|{}x{}|{pos:?}", size.width, size.height);
+                if sig != last {
+                    last = sig;
+                    state::save_window_state(&state::WindowState {
+                        width: size.width as f64,
+                        height: size.height as f64,
+                        pos,
+                        maximized,
+                    });
+                }
+            }
+        });
+    }
+
     let initial_settings = db::get_settings();
     let all_metas = db::get_lesson_metas().unwrap_or_default();
     let initial_metas: Vec<LessonMeta> = all_metas
@@ -434,6 +479,9 @@ fn App() -> Element {
                     } else if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'n' || e.key === 'N')) {
                         e.preventDefault();
                         dioxus.send('new');
+                    } else if e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F') {
+                        e.preventDefault();
+                        dioxus.send('search');
                     } else if (e.key === 'Escape') {
                         e.preventDefault();
                         dioxus.send('esc');
@@ -462,8 +510,12 @@ fn App() -> Element {
                         );
                     }
                     "esc" => {
-                        // Close the topmost modal
-                        if show_settings() {
+                        // Close the topmost surface: drawers first, then modals.
+                        if sidebar_open() {
+                            sidebar_open.set(false);
+                        } else if chat_open() {
+                            chat_open.set(false);
+                        } else if show_settings() {
                             show_settings.set(false);
                         } else if show_graph() {
                             show_graph.set(false);
@@ -496,6 +548,11 @@ fn App() -> Element {
                                 home_open.set(false);
                             }
                         }
+                    }
+                    "search" => {
+                        document::eval(
+                            r#"(function(){var el=document.getElementById('sidebar-search');if(el){el.focus();el.select();}})();"#,
+                        );
                     }
                     "settings" => show_settings.set(true),
                     _ => {}

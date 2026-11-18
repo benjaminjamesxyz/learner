@@ -97,6 +97,39 @@ pub fn SettingsModal(
         });
     };
 
+    let import_status = use_signal(|| String::new());
+    let import_json = move |_| {
+        let mut status = import_status.clone();
+        spawn(async move {
+            // Read the picked file in JS, then upsert it into the library.
+            let mut eval = document::eval(
+                r#"
+                const inp = document.getElementById('import-file-input');
+                inp.value = '';
+                inp.onchange = function() {
+                    const f = inp.files[0];
+                    if (f) f.text().then(t => dioxus.send(t));
+                };
+                inp.click();
+                await new Promise(function() {});
+                "#,
+            );
+            match eval.recv::<String>().await {
+                Ok(text) => match crate::db::import_lessons_json(&text) {
+                    Ok(n) => {
+                        let metas = crate::db::get_lesson_metas().unwrap_or_default();
+                        lessons.set(metas.clone());
+                        let done = crate::db::get_completed();
+                        completed.set(done);
+                        status.set(format!("✓ Imported {n} lessons"));
+                    }
+                    Err(e) => status.set(format!("✗ {e}")),
+                },
+                Err(_) => status.set("✗ Import cancelled".to_string()),
+            }
+        });
+    };
+
     let export_json = move |_| {
         match crate::db::export_all_json() {
             Ok(json_str) => {
@@ -411,6 +444,26 @@ pub fn SettingsModal(
                         }
                     }
                     span { class: "spacer" }
+                    button {
+                        r#type: "button",
+                        id: "btn-import-json",
+                        class: "ghost",
+                        onclick: import_json,
+                        "Import Library (JSON)"
+                    }
+                    input {
+                        r#type: "file",
+                        id: "import-file-input",
+                        accept: ".json,application/json",
+                        style: "display:none",
+                    }
+                    if !import_status.is_empty() {
+                        span {
+                            id: "import-result",
+                            class: if import_status().starts_with('✓') { "pass" } else { "" },
+                            "{import_status}"
+                        }
+                    }
                     button {
                         r#type: "button",
                         id: "btn-export-json",
