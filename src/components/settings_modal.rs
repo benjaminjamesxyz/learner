@@ -227,6 +227,12 @@ pub fn SettingsModal(
                                 {
                                     model.set("glm-5.3-flash".to_string());
                                 }
+                            } else if v == "openai"
+                                && (model.read().trim().is_empty()
+                                    || model.read().as_str() == "gemini-3-flash")
+                            {
+                                // gemini-3-flash is retired; migrate stored defaults.
+                                model.set("gemini-4-hydrogen".to_string());
                             }
                             provider.set(v);
                         },
@@ -402,7 +408,7 @@ pub fn SettingsModal(
                             input {
                                 id: "set-model",
                                 r#type: "text",
-                                placeholder: "gemini-3-flash",
+                                placeholder: "gemini-4-hydrogen",
                                 value: "{model.read()}",
                                 oninput: move |e| model.set(e.value()),
                             }

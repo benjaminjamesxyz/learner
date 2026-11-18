@@ -27,10 +27,23 @@ const MAX_OUTPUT_TOKENS: i64 = 8192;
 pub const ZAI_CODING_BASE_URL: &str = "https://api.z.ai/api/coding/paas/v4";
 
 pub const SUPPORTED_MODELS: &[&str] = &[
+    // Gemini 3.8 Flash — still served on free plans (verified via `agy models`)
     "gemini-3.8-flash-low",
     "gemini-3.8-flash-medium",
     "gemini-3.8-flash-high",
     "gemini-3.8-flash-tiered",
+    // Gemini 4 family (Pro/Ultra on Antigravity; Hydrogen also on free API tier).
+    // IDs follow the documented CLI form: gemini-4-hydrogen-xhigh et al.
+    "gemini-4-hydrogen-low",
+    "gemini-4-hydrogen-medium",
+    "gemini-4-hydrogen-high",
+    "gemini-4-hydrogen-xhigh",
+    "gemini-4-argon-low",
+    "gemini-4-argon-medium",
+    "gemini-4-argon-high",
+    "gemini-4-carbon-low",
+    "gemini-4-carbon-medium",
+    "gemini-4-carbon-high",
 ];
 
 fn user_agent(model: &str) -> String {

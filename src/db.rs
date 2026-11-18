@@ -964,7 +964,7 @@ mod tests {
             provider: "openai".to_string(),
             base_url: "http://127.0.0.1:8317".to_string(),
             api_key: "sk-proxy-test-key".to_string(),
-            model: "gemini-3-flash".to_string(),
+            model: "gemini-4-hydrogen".to_string(),
             ..Default::default()
         };
         assert!(save_settings_tx(&conn, &proxy_settings).is_ok());
@@ -973,7 +973,7 @@ mod tests {
         assert_eq!(reloaded.provider, "openai");
         assert_eq!(reloaded.base_url, "http://127.0.0.1:8317");
         assert_eq!(reloaded.api_key, "sk-proxy-test-key");
-        assert_eq!(reloaded.model, "gemini-3-flash");
+        assert_eq!(reloaded.model, "gemini-4-hydrogen");
 
         // 3. Switch back to Antigravity with custom ag_model & GCP project
         let mut ag_settings = reloaded;

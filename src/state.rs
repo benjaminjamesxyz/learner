@@ -204,7 +204,7 @@ fn default_base_url() -> String {
     "http://127.0.0.1:8317".to_string()
 }
 fn default_model() -> String {
-    "gemini-3-flash".to_string()
+    "gemini-4-hydrogen".to_string()
 }
 fn default_ag_model() -> String {
     "gemini-3.8-flash-low".to_string()
