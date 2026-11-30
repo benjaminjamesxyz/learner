@@ -3,7 +3,7 @@
 use crate::ai;
 use crate::db;
 use crate::prompts;
-use crate::state::{self, Lesson, LessonMeta, Settings};
+use crate::state::{Lesson, LessonMeta, Settings};
 use dioxus::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -55,7 +55,7 @@ async fn generate_lesson(s: &Settings, topic: &str) -> Result<Lesson, String> {
     let reply = ai::complete(s, &messages, Some(8192), Some(180))
         .await
         .map_err(|e| format!("Generation failed: {e}"))?;
-    let mut lesson = state::parse_lesson_response(&reply, topic)
+    let mut lesson = crate::lesson_parse::parse_lesson_response(&reply, topic)
         .map_err(|e| format!("Parse error: {e}"))?;
     lesson.domain = s.domain;
     Ok(lesson)

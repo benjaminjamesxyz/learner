@@ -3,6 +3,7 @@ mod components;
 mod db;
 mod domain_content;
 mod export;
+mod lesson_parse;
 mod markdown;
 mod prompts;
 mod shell;

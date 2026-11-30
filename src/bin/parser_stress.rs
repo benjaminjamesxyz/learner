@@ -1,6 +1,9 @@
 #[path = "../state.rs"]
 #[allow(dead_code)]
 mod state;
+#[path = "../lesson_parse.rs"]
+#[allow(dead_code)]
+mod lesson_parse;
 
 use std::time::Instant;
 
@@ -42,7 +45,7 @@ fn main() {
 
     run_test!("Cut off at single open brace", {
         let raw = "{";
-        match state::parse_lesson_response(raw, "Truncated") {
+        match lesson_parse::parse_lesson_response(raw, "Truncated") {
             Ok(_) => Err("Expected error on single brace, but got Ok".into()),
             Err(e) => Ok(format!("Correctly rejected with: {}", e)),
         }
@@ -50,7 +53,7 @@ fn main() {
 
     run_test!("Cut off in title key/value", {
         let raw = "{\n  \"title\": \"Direct Memory Access (DMA";
-        match state::parse_lesson_response(raw, "DMA") {
+        match lesson_parse::parse_lesson_response(raw, "DMA") {
             Ok(_) => Err("Expected error on cut off title, but got Ok".into()),
             Err(e) => Ok(format!("Correctly rejected: {}", e)),
         }
@@ -63,7 +66,7 @@ fn main() {
             "This is essential for high-throughput SPI, UART, and ADC sampling.\\n\\n",
             "Key registers:\\n- DMA_CPAR: Peripheral address\\n- DMA_CMAR: Memory address\\n- DMA_CNDTR: Transfer count"
         );
-        match state::parse_lesson_response(raw, "DMA") {
+        match lesson_parse::parse_lesson_response(raw, "DMA") {
             Ok(lesson) => {
                 Ok(format!("Rescued via fallback! Title: \"{}\", body len: {}", lesson.title, lesson.body.len()))
             }
@@ -80,7 +83,7 @@ fn main() {
     { "q": "What register scales clock frequency?", "options": ["ARR", "PSC", "CNT", "CR1"], "answer": 1, "explain": "PSC divides the clock." },
     { "q": "What register sets period?", "options": ["ARR"
 "###;
-        match state::parse_lesson_response(raw, "Timers") {
+        match lesson_parse::parse_lesson_response(raw, "Timers") {
             Ok(lesson) => {
                 Ok(format!("Rescued! Title: \"{}\", quiz count: {}, body len: {}", lesson.title, lesson.quiz.len(), lesson.body.len()))
             }
@@ -90,7 +93,7 @@ fn main() {
 
     run_test!("Stream ending mid-string escape", {
         let raw = "{\"title\": \"SPI\", \"summary\": \"Bus\", \"body\": \"# SPI\\n\\nTransferring data with \\\\";
-        match state::parse_lesson_response(raw, "SPI") {
+        match lesson_parse::parse_lesson_response(raw, "SPI") {
             Ok(l) => Ok(format!("Rescued trailing backslash stream: \"{}\" (body len {})", l.title, l.body.len())),
             Err(e) => Ok(format!("Rejected or failed gracefully: {}", e)),
         }
@@ -110,7 +113,7 @@ fn main() {
     { "q": "Which baud is standard?", "options": ["115200", "9999", "10", "0"], "answer": 0, "explain": "115200 is standard." }
   ]
 }"###;
-        match state::parse_lesson_response(raw, "UART") {
+        match lesson_parse::parse_lesson_response(raw, "UART") {
             Ok(lesson) => {
                 if lesson.body.contains("printf") {
                     Ok(format!("Successfully parsed C code with quotes! Title: \"{}\", quiz: {}", lesson.title, lesson.quiz.len()))
@@ -131,7 +134,7 @@ fn main() {
     { "q": "What header provides CMSIS core?", "options": ["stm32f4xx.h", "stdio.h", "math.h", "stdlib.h"], "answer": 0, "explain": "CMSIS header defines peripheral registers." }
   ]
 }"###;
-        match state::parse_lesson_response(raw, "Headers") {
+        match lesson_parse::parse_lesson_response(raw, "Headers") {
             Ok(lesson) => {
                 if lesson.body.contains("#include \"stm32f4xx.h\"") {
                     Ok(format!("Parsed header includes with quotes! Body len: {}", lesson.body.len()))
@@ -150,7 +153,7 @@ fn main() {
   "body": "# Barriers\n\n```c\nasm volatile ("dmb 0xF" ::: "memory");\nasm volatile ("nop");\n```\nMemory barriers prevent CPU pipeline reordering across DMA boundaries.",
   "quiz": []
 }"###;
-        match state::parse_lesson_response(raw, "Barriers") {
+        match lesson_parse::parse_lesson_response(raw, "Barriers") {
             Ok(lesson) => {
                 Ok(format!("Parsed inline assembly with quotes: title \"{}\", body len {}", lesson.title, lesson.body.len()))
             }
@@ -165,7 +168,7 @@ fn main() {
   "body": "# Bit Banging\n\nThe technique called "bit-banging" replaces hardware controllers with pure GPIO toggling in software loops. It is often described as "brute force" communication.",
   "quiz": []
 }"###;
-        match state::parse_lesson_response(raw, "BitBanging") {
+        match lesson_parse::parse_lesson_response(raw, "BitBanging") {
             Ok(lesson) => {
                 Ok(format!("Parsed unescaped prose quotes: title \"{}\", body len {}", lesson.title, lesson.body.len()))
             }
@@ -187,7 +190,7 @@ fn main() {
     { "q": "Which symbol represents micro? 🔬", "options": ["µ (micro)", "m (milli)", "k (kilo)", "M (mega)"], "answer": 0, "explain": "µ stands for 10^-6." }
   ]
 }"###;
-        match state::parse_lesson_response(raw, "IoT") {
+        match lesson_parse::parse_lesson_response(raw, "IoT") {
             Ok(lesson) => {
                 if lesson.title.contains("🚀") && lesson.body.contains("🌡️") && lesson.body.contains("你好") {
                     Ok(format!("Full UTF-8 preserved! Title: \"{}\", quiz: {}", lesson.title, lesson.quiz.len()))
@@ -208,7 +211,7 @@ fn main() {
     { "q": "What is the ASCII value of null terminator?", "options": ["0", "32", "48", "255"], "answer": 0, "explain": "'\\0' is numerical byte 0." }
   ]
 }"###;
-        match state::parse_lesson_response(raw, "Strings") {
+        match lesson_parse::parse_lesson_response(raw, "Strings") {
             Ok(lesson) => {
                 Ok(format!("Parsed C snippet containing '\\0'! Body len: {}", lesson.body.len()))
             }
@@ -223,7 +226,7 @@ fn main() {
   "body": "# AT Commands\n\nCommand strings must be terminated by carriage-return line-feed:\n```c\nuart_send(\"AT+CWMODE=1\\r\\n\");\n```\nThe modem answers with `\\r\\nOK\\r\\n`.",
   "quiz": []
 }"###;
-        match state::parse_lesson_response(raw, "AT") {
+        match lesson_parse::parse_lesson_response(raw, "AT") {
             Ok(lesson) => {
                 Ok(format!("Parsed '\\r\\n' escapes successfully: body len {}", lesson.body.len()))
             }
@@ -233,7 +236,7 @@ fn main() {
 
     run_test!("Invalid JSON escape sequences (\\x1B, \\a, \\f)", {
         let raw = "{\n  \"title\": \"VT100 Escape Codes\",\n  \"summary\": \"Serial terminal color sequences\",\n  \"body\": \"# ANSI Colors\\n\\nRed text escape code: \\x1B[31mRed\\x1B[0m\\nBell character: \\a\\nForm feed: \\f\",\n  \"quiz\": []\n}";
-        match state::parse_lesson_response(raw, "VT100") {
+        match lesson_parse::parse_lesson_response(raw, "VT100") {
             Ok(lesson) => {
                 Ok(format!("Handled invalid escapes gracefully: title \"{}\"", lesson.title))
             }
@@ -253,7 +256,7 @@ fn main() {
   "body": "",
   "quiz": []
 }"###;
-        match state::parse_lesson_response(raw, "Empty") {
+        match lesson_parse::parse_lesson_response(raw, "Empty") {
             Ok(l) => Err(format!("Parsed empty body without error! Got lesson with body len {}", l.body.len())),
             Err(e) => Ok(format!("Correctly rejected empty body: {}", e)),
         }
@@ -266,7 +269,7 @@ fn main() {
   "body": "   \n\t  \n  ",
   "quiz": []
 }"###;
-        match state::parse_lesson_response(raw, "Blank") {
+        match lesson_parse::parse_lesson_response(raw, "Blank") {
             Ok(l) => Err(format!("Parsed whitespace body without error! Got body len {}", l.body.len())),
             Err(e) => Ok(format!("Correctly rejected whitespace body: {}", e)),
         }
@@ -278,7 +281,7 @@ fn main() {
   "summary": "Pure reference material",
   "body": "# Reference Guide\n\nThis lesson contains comprehensive reference material without any quiz questions attached."
 }"###;
-        match state::parse_lesson_response(raw, "Reference") {
+        match lesson_parse::parse_lesson_response(raw, "Reference") {
             Ok(lesson) => {
                 if lesson.quiz.is_empty() {
                     Ok(format!("Succeeded with empty quiz list (0 questions)! Title: \"{}\"", lesson.title))
@@ -301,7 +304,7 @@ fn main() {
     { "options": ["X", "Y"], "answer": 1, "explain": "Missing q key" }
   ]
 }"###;
-        match state::parse_lesson_response(raw, "QuizFilter") {
+        match lesson_parse::parse_lesson_response(raw, "QuizFilter") {
             Ok(lesson) => {
                 if lesson.quiz.len() == 1 {
                     Ok(format!("Correctly filtered out 2 malformed questions, retained 1 valid question: \"{}\"", lesson.quiz[0].q))
@@ -327,7 +330,7 @@ fn main() {
     }
   ]
 }"###;
-        match state::parse_lesson_response(raw, "Protocols") {
+        match lesson_parse::parse_lesson_response(raw, "Protocols") {
             Ok(lesson) => {
                 if lesson.quiz.len() == 1 {
                     let q = &lesson.quiz[0];
@@ -358,7 +361,7 @@ fn main() {
     }
   ]
 }"###;
-        match state::parse_lesson_response(raw, "OOB") {
+        match lesson_parse::parse_lesson_response(raw, "OOB") {
             Ok(lesson) => {
                 let ans = lesson.quiz[0].answer;
                 if ans <= 3 {
@@ -400,7 +403,7 @@ fn main() {
         );
 
         let t0 = Instant::now();
-        let res = state::parse_lesson_response(&raw, "Giant");
+        let res = lesson_parse::parse_lesson_response(&raw, "Giant");
         let elapsed = t0.elapsed();
 
         match res {
@@ -425,7 +428,7 @@ fn main() {
         huge.push_str("]\n");
 
         let t0 = Instant::now();
-        let cleaned = state::clean_trailing_commas_pub(&huge);
+        let cleaned = lesson_parse::clean_trailing_commas_pub(&huge);
         let elapsed = t0.elapsed();
 
         Ok(format!(
@@ -448,7 +451,7 @@ fn main() {
         giant_broken.push_str("\",\n  \"quiz\": [\n    {\n      \"q\": \"Did fallback succeed?\",\n      \"options\": [\"Yes\", \"No\", \"Maybe\", \"Partial\"],\n      \"answer\": 0,\n      \"explain\": \"Fallback worked.\"\n    }\n  ]\n}");
 
         let t0 = Instant::now();
-        let res = state::parse_lesson_response(&giant_broken, "GiantBroken");
+        let res = lesson_parse::parse_lesson_response(&giant_broken, "GiantBroken");
         let elapsed = t0.elapsed();
 
         match res {
@@ -473,7 +476,7 @@ fn main() {
     run_test!("Trapped closing brace in epilogue", {
         let raw = "Here is the response:\n{\n  \"title\": \"C Structs\",\n  \"summary\": \"Struct layout\",\n  \"body\": \"# Structs\\n\\n```c\\nstruct Point {\\n    int x;\\n    int y;\\n};\\n```\\nEnd of lesson.\",\n  \"quiz\": []\n}\nExtra trailing text with closing brace: if (err) { abort(); }";
         let t0 = Instant::now();
-        let res = state::parse_lesson_response(raw, "Structs");
+        let res = lesson_parse::parse_lesson_response(raw, "Structs");
         let elapsed = t0.elapsed();
         match res {
             Ok(l) => Ok(format!("Parsed despite trailing closing brace in epilogue! ({:.2?}) Title: \"{}\"", elapsed, l.title)),
@@ -490,7 +493,7 @@ fn main() {
     { "q": "Real question?", "options": ["A", "B", "C", "D"], "answer": 0, "explain": "Real explanation" }
   ]
 }"###;
-        match state::parse_lesson_response(raw, "QuizTrip") {
+        match lesson_parse::parse_lesson_response(raw, "QuizTrip") {
             Ok(l) => {
                 if l.quiz.len() == 1 {
                     Ok(format!("Parsed correctly! Quiz count: {}, body len: {}", l.quiz.len(), l.body.len()))
@@ -517,7 +520,7 @@ fn main() {
     }
   ]
 }"###;
-        match state::parse_lesson_response(raw, "Tier3Bug") {
+        match lesson_parse::parse_lesson_response(raw, "Tier3Bug") {
             Ok(l) => {
                 let opts = &l.quiz[0].options;
                 if opts.len() == 4 {
@@ -536,7 +539,7 @@ fn main() {
             "{{\"title\": \"Control Characters\", \"summary\": \"Testing\", \"body\": \"# Heading\\n\\nControl char here: {} and continues.\", \"quiz\": []}}",
             '\x07'
         );
-        match state::parse_lesson_response(&raw, "CtrlChar") {
+        match lesson_parse::parse_lesson_response(&raw, "CtrlChar") {
             Ok(l) => Ok(format!("Sanitizer handled control char! Title: \"{}\"", l.title)),
             Err(e) => Err(format!("Serde / Sanitizer failed on ASCII control character: {}", e)),
         }
@@ -544,7 +547,7 @@ fn main() {
 
     run_test!("Edge Case: Short lesson body (< 50 chars) with syntax error", {
         let raw = "{\n  \"title\": \"Quick Note\",\n  \"summary\": \"Short\",\n  \"body\": \"# Note\\n\\nUse \"volatile\" keyword.\",\n  \"quiz\": []\n}";
-        match state::parse_lesson_response(raw, "Short") {
+        match lesson_parse::parse_lesson_response(raw, "Short") {
             Ok(l) => Ok(format!("Parsed short body with quotes: \"{}\"", l.body)),
             Err(e) => Err(format!("VULNERABILITY: Tier 3 rejects bodies < 50 chars with syntax error: {}", e)),
         }
@@ -552,7 +555,7 @@ fn main() {
 
     run_test!("Vulnerability: clean_trailing_commas mutates string literals", {
         let raw = r###"{"title": "C Syntax", "summary": "Arrays", "body": "# Enum Syntax\n\nCode: enum State { S_INIT, S_RUN, };", "quiz": []}"###;
-        let cleaned = state::clean_trailing_commas_pub(raw);
+        let cleaned = lesson_parse::clean_trailing_commas_pub(raw);
         if cleaned.contains("S_RUN, };") {
             Ok("clean_trailing_commas correctly preserved comma inside string literal".into())
         } else {

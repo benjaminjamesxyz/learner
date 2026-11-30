@@ -111,13 +111,13 @@ pub struct TopicSuggestion {
 /// Robustly extracts the suggestions array from an AI response.
 /// Reuses the same sanitization tier as lesson parsing.
 pub fn parse_suggestions(raw: &str) -> Result<Vec<TopicSuggestion>, String> {
-    let sanitized = crate::state::extract_and_sanitize_json(raw)?;
+    let sanitized = crate::lesson_parse::extract_and_sanitize_json(raw)?;
 
     let parse = |s: &str| -> Option<serde_json::Value> {
         serde_json::from_str::<serde_json::Value>(s)
             .ok()
             .or_else(|| {
-                let fixed = crate::state::clean_trailing_commas_pub(s);
+                let fixed = crate::lesson_parse::clean_trailing_commas_pub(s);
                 serde_json::from_str(&fixed).ok()
             })
     };
