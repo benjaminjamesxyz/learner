@@ -2,6 +2,19 @@
 
 use crate::state::{Domain, Lesson, Question};
 
+/// Fresh lesson id: nanosecond timestamp plus a process-local sequence. Batch generation
+/// used to mint the same second-resolution id for several lessons, so the library kept only
+/// the last one (INSERT OR REPLACE) while the sidebar listed them all under one id.
+fn new_lesson_id() -> String {
+    static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("gen_{nanos}_{seq:x}")
+}
+
 pub fn extract_and_sanitize_json(raw: &str) -> Result<String, String> {
     let start = raw.find('{').ok_or_else(|| {
         let snippet: String = raw.chars().take(120).collect();
@@ -179,7 +192,7 @@ fn build_lesson_from_value(val: &serde_json::Value, fallback_topic: &str) -> Res
         .unwrap_or(0);
 
     Ok(Lesson {
-        id: format!("gen_{timestamp}"),
+        id: new_lesson_id(),
         title,
         summary,
         body,
@@ -440,7 +453,7 @@ pub fn extract_lesson_fallback(raw: &str, fallback_topic: &str) -> Option<Lesson
         .unwrap_or(0);
 
     Some(Lesson {
-        id: format!("gen_{timestamp}"),
+        id: new_lesson_id(),
         title,
         summary,
         body,
@@ -485,7 +498,7 @@ fn extract_raw_markdown_fallback(raw: &str, fallback_topic: &str) -> Option<Less
         .unwrap_or(0);
 
     Some(Lesson {
-        id: format!("gen_{timestamp}"),
+        id: new_lesson_id(),
         title,
         summary,
         body,
@@ -500,6 +513,14 @@ fn extract_raw_markdown_fallback(raw: &str, fallback_topic: &str) -> Option<Less
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_lessons_parsed_in_the_same_instant_get_distinct_ids() {
+        let raw = r##"{"title": "A", "summary": "s", "body": "# A\nBody long enough to be kept.", "quiz": []}"##;
+        let a = parse_lesson_response(raw, "A").unwrap();
+        let b = parse_lesson_response(raw, "A").unwrap();
+        assert_ne!(a.id, b.id);
+    }
 
     #[test]
     fn test_parse_lesson_response_with_preamble_and_fences() {
