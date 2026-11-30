@@ -1,338 +1,49 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
-
 mod ai;
 mod components;
 mod db;
 mod domain_content;
+mod export;
 mod markdown;
 mod prompts;
+mod shell;
 mod state;
+mod teach;
 
 use components::*;
 #[cfg(not(target_os = "android"))]
-use dioxus::desktop::{tao::dpi::LogicalSize, Config, WindowBuilder};
+use dioxus::desktop::Config;
 use dioxus::prelude::*;
 use state::{Domain, Lesson, LessonMeta, Settings};
-
-const STYLES_CSS: &str = include_str!("../assets/styles.css");
-const KATEX_CSS: &str = include_str!("../assets/vendor/katex.min.css");
-const PRISM_CSS: &str = include_str!("../assets/vendor/prism-okaidia.min.css");
-
-const KATEX_JS: &str = include_str!("../assets/vendor/katex.min.js");
-const KATEX_AUTO_RENDER_JS: &str = include_str!("../assets/vendor/katex-auto-render.min.js");
-const MERMAID_JS: &str = include_str!("../assets/vendor/mermaid.min.js");
-const WAVEDROM_JS: &str = include_str!("../assets/vendor/wavedrom.min.js");
-const WAVEDROM_SKIN_JS: &str = include_str!("../assets/vendor/wavedrom-skin-dark.js");
-const PRISM_JS: &str = include_str!("../assets/vendor/prism.js");
-const PRISM_C_JS: &str = include_str!("../assets/vendor/prism-c.min.js");
-const PRISM_CPP_JS: &str = include_str!("../assets/vendor/prism-cpp.min.js");
-const PRISM_BASH_JS: &str = include_str!("../assets/vendor/prism-bash.min.js");
-const PRISM_PYTHON_JS: &str = include_str!("../assets/vendor/prism-python.min.js");
-const DIAGRAM_ENGINE_JS: &str = include_str!("../assets/vendor/diagram-engine.js");
-
-fn build_custom_head() -> String {
-    format!(
-        r#"
-        <style>
-        {STYLES_CSS}
-        {KATEX_CSS}
-        {PRISM_CSS}
-        </style>
-        "#
-    )
-}
+use teach::{do_generate_all, do_suggest, do_teach, TeachCtx};
 
 #[cfg(target_os = "android")]
 fn main() {
     // On Android, window construction and the native menu are meaningless —
     // wry fills the activity view. Custom head still applies (styles + fonts).
-    let cfg = dioxus::desktop::Config::new().with_custom_head(build_custom_head());
+    if let Err(e) = db::init_db() {
+        eprintln!("[db] init failed: {e}");
+    }
+    let cfg = dioxus::desktop::Config::new().with_custom_head(shell::custom_head());
     dioxus::LaunchBuilder::desktop().with_cfg(cfg).launch(App);
 }
 
 #[cfg(not(target_os = "android"))]
 fn main() {
-    let mut wb = WindowBuilder::new()
-        .with_title("Embedded Systems Learner")
-        .with_inner_size(LogicalSize::new(1280.0, 800.0))
-        .with_window_icon(window_icon());
-
-    // Reopen at the user's last size/position; defaults above on first run.
-    // Android has no tao window: main() is desktop-only (cfg above).
-    if let Some(ws) = crate::state::load_window_state() {
-        if ws.maximized {
-            wb = wb.with_maximized(true);
-        } else if ws.width > 0.0 {
-            wb = wb.with_inner_size(dioxus::desktop::tao::dpi::PhysicalSize::new(
-                ws.width, ws.height,
-            ));
-            if let Some((x, y)) = ws.pos {
-                wb = wb.with_position(dioxus::desktop::tao::dpi::PhysicalPosition::new(x, y));
-            }
-        }
+    if let Err(e) = db::init_db() {
+        eprintln!("[db] init failed: {e}");
     }
-
     let cfg = Config::new()
-        .with_window(wb)
+        .with_window(shell::window_builder())
         .with_menu(None)
-        .with_custom_head(build_custom_head());
-
+        .with_custom_head(shell::custom_head());
     dioxus::LaunchBuilder::desktop().with_cfg(cfg).launch(App);
-}
-
-/// Taskbar/dock icon from the bundled asset; None keeps the default if decoding fails.
-fn window_icon() -> Option<dioxus::desktop::tao::window::Icon> {
-    let img = image::load_from_memory(include_bytes!("../assets/icon_128.png"))
-        .ok()?
-        .to_rgba8();
-    let (w, h) = img.dimensions();
-    dioxus::desktop::tao::window::Icon::from_rgba(img.into_raw(), w, h).ok()
-}
-
-/// Bundles the reactive signals `do_teach` needs, avoiding a 9-argument signature.
-/// `Signal` is `Copy`, so the whole context is cheaply copyable into closures.
-#[derive(Clone, Copy)]
-struct TeachCtx {
-    generating: Signal<bool>,
-    status_message: Signal<String>,
-    settings: Signal<Settings>,
-    lessons: Signal<Vec<LessonMeta>>,
-    current_id: Signal<Option<String>>,
-    home_open: Signal<bool>,
-    last_generated: Signal<Option<Lesson>>,
-    active_lesson: Signal<Option<Lesson>>,
-}
-
-/// Live elapsed-seconds ticker for the status line while `generating` is true.
-/// Spawns a loop that self-terminates when the generation gate clears.
-fn spawn_progress_ticker(generating: Signal<bool>, mut status_message: Signal<String>, base: String) {
-    spawn(async move {
-        let mut elapsed = 0u64;
-        loop {
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-            elapsed += 2;
-            if !*generating.read() {
-                break;
-            }
-            status_message.set(format!("{base} — {elapsed}s elapsed"));
-        }
-    });
-}
-
-fn do_teach(ctx: &TeachCtx, topic: String) {
-    let mut generating = ctx.generating;
-    let mut status_message = ctx.status_message;
-    generating.set(true);
-    let base = format!("Generating lesson on '{}'", topic);
-    status_message.set(format!("{base}..."));
-    spawn_progress_ticker(generating, status_message, base);
-
-    teach_spawn(ctx, topic, true);
-}
-
-/// Spawns one lesson-generation task. `on_done` decrements the batch counter
-/// (via the passed signal) so parallel batches know when all have landed.
-fn teach_spawn(ctx: &TeachCtx, topic: String, clears_generating: bool) {
-    let s = ctx.settings.read().clone();
-    let mut generating = ctx.generating;
-    let mut status_message = ctx.status_message;
-    let mut lessons = ctx.lessons;
-    let mut active_lesson = ctx.active_lesson;
-    let mut last_generated = ctx.last_generated;
-    let mut current_id = ctx.current_id;
-    let mut home_open = ctx.home_open;
-    spawn(async move {
-        let sys_prompt = prompts::lesson_system_prompt(s.domain);
-        let user_prompt = prompts::lesson_user_prompt(&topic);
-
-        let messages = vec![
-            ai::AgChatMsg {
-                role: "system".to_string(),
-                content: sys_prompt.to_string(),
-            },
-            ai::AgChatMsg {
-                role: "user".to_string(),
-                content: user_prompt,
-            },
-        ];
-
-        let res = if s.provider == "antigravity" {
-            ai::antigravity_chat(&s.ag_model, &messages, Some(8192), Some(180), None).await
-        } else {
-            ai::ai_chat(&s.base_url, &s.api_key, &s.model, &messages).await
-        };
-
-        if clears_generating {
-            generating.set(false);
-        }
-        match res {
-            Ok(reply) => {
-                match state::parse_lesson_response(&reply, &topic) {
-                    Ok(mut new_lesson) => {
-                        new_lesson.domain = s.domain;
-                        let new_id = new_lesson.id.clone();
-                        let _ = db::save_lesson(&new_lesson);
-                        lessons.write().push(new_lesson.to_meta());
-                        active_lesson.set(Some(new_lesson.clone()));
-                        last_generated.set(Some(new_lesson));
-                        current_id.set(Some(new_id));
-                        home_open.set(false);
-                        status_message.set("Lesson generated successfully!".to_string());
-                    }
-                    Err(err) => {
-                        eprintln!("[teach] parse failed: {err}");
-                        status_message.set(format!("Parse error: {err}"));
-                    }
-                }
-            }
-            Err(e) => {
-                eprintln!("[teach] generation error: {e}");
-                status_message.set(format!("Generation failed: {e}"));
-            }
-        }
-    });
-}
-
-/// Asks the AI to break one question into ~3 focused lesson topics.
-fn do_suggest(
-    ctx: &TeachCtx,
-    mut suggestions: Signal<Vec<prompts::TopicSuggestion>>,
-    question: String,
-) {
-    let mut generating = ctx.generating;
-    let mut status_message = ctx.status_message;
-    generating.set(true);
-    let base = format!("Planning lessons for '{}'", question);
-    status_message.set(format!("{base}..."));
-    suggestions.set(Vec::new());
-    spawn_progress_ticker(generating, status_message, base);
-
-    let s = ctx.settings.read().clone();
-    spawn(async move {
-        let messages = vec![
-            ai::AgChatMsg {
-                role: "system".to_string(),
-                content: prompts::suggest_system_prompt(s.domain).to_string(),
-            },
-            ai::AgChatMsg {
-                role: "user".to_string(),
-                content: prompts::suggest_user_prompt(&question),
-            },
-        ];
-
-        let res = if s.provider == "antigravity" {
-            ai::antigravity_chat(&s.ag_model, &messages, Some(1024), Some(60), None).await
-        } else {
-            ai::ai_chat(&s.base_url, &s.api_key, &s.model, &messages).await
-        };
-
-        match res {
-            Ok(reply) => match prompts::parse_suggestions(&reply) {
-                Ok(list) => {
-                    status_message.set(String::new());
-                    suggestions.set(list);
-                }
-                Err(err) => {
-                    eprintln!("[suggest] parse failed: {err}");
-                    status_message.set(format!("Could not plan lessons: {err}"));
-                }
-            },
-            Err(e) => {
-                status_message.set(format!("Planning failed: {e}"));
-            }
-        }
-        generating.set(false);
-    });
-}
-
-/// Generates every suggestion in the plan in parallel; `generating` clears
-/// when the last one finishes.
-fn do_generate_all(ctx: &TeachCtx, topics: &[String]) {
-    if topics.is_empty() {
-        return;
-    }
-    let mut generating = ctx.generating;
-    let mut status_message = ctx.status_message;
-    let lessons = ctx.lessons;
-    generating.set(true);
-    let base = format!("Generating {} lessons in parallel", topics.len());
-    status_message.set(format!("{base}..."));
-    spawn_progress_ticker(generating, status_message, base);
-
-    let pending = Arc::new(AtomicUsize::new(topics.len()));
-    for topic in topics {
-        let pending = Arc::clone(&pending);
-        let mut generating = generating;
-        let mut status_message = status_message;
-        let mut lessons = lessons;
-        let s = ctx.settings.read().clone();
-        let topic = topic.clone();
-        spawn(async move {
-            // Batch mode: each task reuses the generation path but only the
-            // last finisher clears the `generating` gate.
-            let messages = vec![
-                ai::AgChatMsg {
-                    role: "system".to_string(),
-                    content: prompts::lesson_system_prompt(s.domain).to_string(),
-                },
-                ai::AgChatMsg {
-                    role: "user".to_string(),
-                    content: prompts::lesson_user_prompt(&topic),
-                },
-            ];
-            let res = if s.provider == "antigravity" {
-                ai::antigravity_chat(&s.ag_model, &messages, Some(8192), Some(180), None).await
-            } else {
-                ai::ai_chat(&s.base_url, &s.api_key, &s.model, &messages).await
-            };
-            if let Ok(reply) = res {
-                if let Ok(mut new_lesson) = state::parse_lesson_response(&reply, &topic) {
-                    new_lesson.domain = s.domain;
-                    let _ = db::save_lesson(&new_lesson);
-                    lessons.write().push(new_lesson.to_meta());
-                }
-            }
-            if pending.fetch_sub(1, Ordering::SeqCst) == 1 {
-                generating.set(false);
-                status_message.set("✓ All lessons generated!".to_string());
-            }
-        });
-    }
 }
 
 #[component]
 fn App() -> Element {
-    let _ = db::init_db().map_err(|e| eprintln!("[db] init failed: {e}"));
-
-    // Desktop only: persist window geometry. tao 0.34 has no per-window event
-    // hook, so poll cheaply and write only when the signature changes.
+    // Desktop only: write window geometry to disk when it changes.
     #[cfg(not(target_os = "android"))]
-    {
-        let tao_window = dioxus::desktop::use_window().window.clone();
-        spawn(async move {
-            let mut last = String::new();
-            loop {
-                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-                let maximized = tao_window.is_maximized();
-                let size = tao_window.inner_size();
-                let pos = tao_window
-                    .inner_position()
-                    .ok()
-                    .map(|p| (p.x as f64, p.y as f64));
-                let sig = format!("{maximized}|{}x{}|{pos:?}", size.width, size.height);
-                if sig != last {
-                    last = sig;
-                    state::save_window_state(&state::WindowState {
-                        width: size.width as f64,
-                        height: size.height as f64,
-                        pos,
-                        maximized,
-                    });
-                }
-            }
-        });
-    }
+    shell::use_window_geometry();
 
     let initial_settings = db::get_settings();
     let all_metas = db::get_lesson_metas().unwrap_or_default();
@@ -384,6 +95,34 @@ fn App() -> Element {
         last_generated,
         active_lesson,
     };
+
+    let handle_prev = Callback::new(move |_| {
+        let list = lessons.read().clone();
+        let curr = current_id.read().clone();
+        if let Some(idx) = curr
+            .as_deref()
+            .and_then(|id| list.iter().position(|l| l.id == id))
+        {
+            if idx > 0 {
+                current_id.set(Some(list[idx - 1].id.clone()));
+                home_open.set(false);
+            }
+        }
+    });
+
+    let handle_next = Callback::new(move |_| {
+        let list = lessons.read().clone();
+        let curr = current_id.read().clone();
+        if let Some(idx) = curr
+            .as_deref()
+            .and_then(|id| list.iter().position(|l| l.id == id))
+        {
+            if idx + 1 < list.len() {
+                current_id.set(Some(list[idx + 1].id.clone()));
+                home_open.set(false);
+            }
+        }
+    });
 
     // Shared domain switch: persists the choice, reloads that domain's
     // library, and lands the user back on Explore. `chosen` marks the
@@ -523,32 +262,8 @@ fn App() -> Element {
                             show_playground.set(false);
                         }
                     }
-                    "prev" => {
-                        let list = lessons.read().clone();
-                        let curr = current_id.read().clone();
-                        if let Some(idx) = curr
-                            .as_deref()
-                            .and_then(|id| list.iter().position(|l| l.id == id))
-                        {
-                            if idx > 0 {
-                                current_id.set(Some(list[idx - 1].id.clone()));
-                                home_open.set(false);
-                            }
-                        }
-                    }
-                    "next" => {
-                        let list = lessons.read().clone();
-                        let curr = current_id.read().clone();
-                        if let Some(idx) = curr
-                            .as_deref()
-                            .and_then(|id| list.iter().position(|l| l.id == id))
-                        {
-                            if idx + 1 < list.len() {
-                                current_id.set(Some(list[idx + 1].id.clone()));
-                                home_open.set(false);
-                            }
-                        }
-                    }
+                    "prev" => handle_prev.call(()),
+                    "next" => handle_next.call(()),
                     "search" => {
                         document::eval(
                             r#"(function(){var el=document.getElementById('sidebar-search');if(el){el.focus();el.select();}})();"#,
@@ -561,68 +276,7 @@ fn App() -> Element {
         });
     });
 
-    // Safely inject third-party JS engines into body after DOM mounts
-    use_effect(move || {
-        spawn(async move {
-            let script = format!(
-                r#"
-                (function() {{
-                    function injectScript(code) {{
-                        const s = document.createElement('script');
-                        s.textContent = code;
-                        document.body.appendChild(s);
-                    }}
-                    try {{
-                        if (!window.katex) injectScript({KATEX_JS:?});
-                        if (!window.renderMathInElement) injectScript({KATEX_AUTO_RENDER_JS:?});
-                        if (!window.mermaid) injectScript({MERMAID_JS:?});
-                        if (!window.WaveDrom) injectScript({WAVEDROM_JS:?});
-                        if (!window.WaveSkin) injectScript({WAVEDROM_SKIN_JS:?});
-                        if (window.WaveSkin && !window.WaveSkin.default && window.WaveSkin.dark) {{
-                            window.WaveSkin.default = window.WaveSkin.dark;
-                        }}
-                        if (!window.Prism) injectScript({PRISM_JS:?});
-                        injectScript({PRISM_C_JS:?});
-                        injectScript({PRISM_CPP_JS:?});
-                        injectScript({PRISM_BASH_JS:?});
-                        injectScript({PRISM_PYTHON_JS:?});
-                        injectScript({DIAGRAM_ENGINE_JS:?});
-                        if (window.mermaid) {{
-                            window.mermaid.initialize({{
-                                startOnLoad: false,
-                                theme: 'base',
-                                securityLevel: 'loose',
-                                themeVariables: {{
-                                    darkMode: true,
-                                    background: '#12151a',
-                                    primaryColor: '#2b3648',
-                                    primaryTextColor: '#e6eaf0',
-                                    primaryBorderColor: '#4fa3ff',
-                                    lineColor: '#9aa7bb',
-                                    secondaryColor: '#334155',
-                                    tertiaryColor: '#1a2029',
-                                    noteBkgColor: '#3a4557',
-                                    noteTextColor: '#e6eaf0',
-                                    noteBorderColor: '#4fa3ff',
-                                    clusterBkg: '#1a2029',
-                                    clusterBorder: '#2e3642',
-                                    edgeLabelBackground: '#1a1f27',
-                                    titleColor: '#e6eaf0',
-                                    fontFamily: 'Inter, "Noto Sans", sans-serif',
-                                    fontSize: '16px'
-                                }}
-                            }});
-                            window.mermaidReady = true;
-                        }}
-                    }} catch(e) {{
-                        console.error("deferred script injection failed:", e);
-                    }}
-                }})();
-                "#
-            );
-            document::eval(&script);
-        });
-    });
+    shell::use_vendor_scripts();
 
     // Lazily load active lesson from SQLite whenever current_id changes
     use_effect(use_reactive(&current_id, move |id_opt| {
@@ -663,50 +317,12 @@ fn App() -> Element {
         }
     };
 
-    let handle_prev = move |_| {
-        let list = lessons.read().clone();
-        let curr = current_id.read().clone();
-        if let Some(id) = curr {
-            if let Some(idx) = list.iter().position(|l| l.id == id) {
-                if idx > 0 {
-                    current_id.set(Some(list[idx - 1].id.clone()));
-                    home_open.set(false);
-                }
-            }
+    let handle_delete_by_id = Callback::new(move |id_to_del: String| {
+        if let Err(e) = db::delete_lesson(&id_to_del) {
+            // The library still has it, so the list must keep it too.
+            eprintln!("[db] delete failed: {e}");
+            return;
         }
-    };
-
-    let handle_next = move |_| {
-        let list = lessons.read().clone();
-        let curr = current_id.read().clone();
-        if let Some(id) = curr {
-            if let Some(idx) = list.iter().position(|l| l.id == id) {
-                if idx + 1 < list.len() {
-                    current_id.set(Some(list[idx + 1].id.clone()));
-                    home_open.set(false);
-                }
-            }
-        }
-    };
-
-    let handle_delete_current = move |_| {
-        let curr = current_id.read().clone();
-        if let Some(id) = curr {
-            let _ = db::delete_lesson(&id);
-            let mut l_list = lessons.write();
-            l_list.retain(|x| x.id != id);
-            completed.write().retain(|x| x != &id);
-            let next_id = l_list.first().map(|x| x.id.clone());
-            drop(l_list);
-            current_id.set(next_id.clone());
-            if next_id.is_none() {
-                home_open.set(true);
-            }
-        }
-    };
-
-    let handle_delete_by_id = move |id_to_del: String| {
-        let _ = db::delete_lesson(&id_to_del);
         let mut l_list = lessons.write();
         l_list.retain(|x| x.id != id_to_del);
         completed.write().retain(|x| x != &id_to_del);
@@ -719,53 +335,27 @@ fn App() -> Element {
                 home_open.set(true);
             }
         }
+    });
+
+    let handle_delete_current = move |_| {
+        if let Some(id) = current_id.read().clone() {
+            handle_delete_by_id.call(id);
+        }
     };
 
     let handle_export_markdown = move |_| {
         if let Some(l) = active_lesson.read().clone() {
-            let content = format_markdown_export(&l.title, &l.summary, l.created_at, &l.body);
-            let safe_title = sanitize_export_filename(&l.title);
-            let filename = format!("{safe_title}.md");
-            let js = format!(
-                r#"
-                const blob = new Blob([{:?}], {{ type: 'text/markdown' }});
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = {:?};
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-                "#,
-                content,
-                filename
-            );
-            document::eval(&js);
+            let content = export::format_markdown_export(&l.title, &l.summary, l.created_at, &l.body);
+            let filename = format!("{}.md", export::sanitize_export_filename(&l.title));
+            export::download("text/markdown", &filename, &content);
         }
     };
 
     let handle_export_anki = move |_| {
         if let Some(l) = active_lesson.read().clone() {
-            let tsv = format_anki_tsv(&l.title, &l.quiz);
-            let safe_title = sanitize_export_filename(&l.title);
-            let filename = format!("{safe_title}-anki.tsv");
-            let js = format!(
-                r#"
-                const blob = new Blob([{:?}], {{ type: 'text/tab-separated-values' }});
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = {:?};
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-                "#,
-                tsv,
-                filename
-            );
-            document::eval(&js);
+            let tsv = export::format_anki_tsv(&l.title, &l.quiz);
+            let filename = format!("{}-anki.tsv", export::sanitize_export_filename(&l.title));
+            export::download("text/tab-separated-values", &filename, &tsv);
         }
     };
     // First launch: render ONLY the domain picker — chapters stay hidden until chosen.
@@ -965,93 +555,5 @@ fn App() -> Element {
             },
             on_close: move |_| show_settings.set(false),
         }
-    }
-}
-
-pub fn format_markdown_export(title: &str, summary: &str, created_at: Option<i64>, body: &str) -> String {
-    format!(
-        "---\ntitle: \"{}\"\nsummary: \"{}\"\ncreated: {}\n---\n\n{}",
-        title,
-        summary,
-        created_at.unwrap_or(0),
-        body
-    )
-}
-
-pub fn format_anki_tsv(title: &str, quiz: &[crate::state::Question]) -> String {
-    let mut tsv = String::new();
-    for q in quiz {
-        let question_card = format!("<b>[{}]</b><br>{}", title, q.q);
-        let correct_opt = q.options.get(q.answer).cloned().unwrap_or_default();
-        let answer_card = format!("<b>Correct:</b> {}<br><br><i>{}</i>", correct_opt, q.explain);
-        tsv.push_str(&format!("{}\t{}\n", question_card, answer_card));
-    }
-    tsv
-}
-
-pub fn sanitize_export_filename(title: &str) -> String {
-    title
-        .to_lowercase()
-        .replace(|c: char| !c.is_alphanumeric(), "-")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::state::Question;
-
-    #[test]
-    fn test_format_markdown_export_structure() {
-        let md = format_markdown_export("STM32 GPIO", "Intro to GPIO", Some(1700000000), "# GPIO\nContent here");
-        assert!(md.starts_with("---\ntitle: \"STM32 GPIO\"\nsummary: \"Intro to GPIO\"\ncreated: 1700000000\n---\n\n"));
-        assert!(md.ends_with("# GPIO\nContent here"));
-    }
-
-    #[test]
-    fn test_format_markdown_export_none_created_at() {
-        let md = format_markdown_export("Timer", "Timer summary", None, "Body");
-        assert!(md.contains("created: 0"));
-    }
-
-    #[test]
-    fn test_format_anki_tsv_structure() {
-        let quiz = vec![Question {
-            q: "What does GPIO stand for?".to_string(),
-            options: vec!["General Purpose I/O".to_string(), "Global Pin I/O".to_string()],
-            answer: 0,
-            explain: "General Purpose Input/Output".to_string(),
-        }];
-        let tsv = format_anki_tsv("GPIO Basics", &quiz);
-        let lines: Vec<&str> = tsv.lines().collect();
-        assert_eq!(lines.len(), 1);
-        let parts: Vec<&str> = lines[0].split('\t').collect();
-        assert_eq!(parts.len(), 2);
-        assert_eq!(parts[0], "<b>[GPIO Basics]</b><br>What does GPIO stand for?");
-        assert_eq!(parts[1], "<b>Correct:</b> General Purpose I/O<br><br><i>General Purpose Input/Output</i>");
-    }
-
-    #[test]
-    fn test_format_anki_tsv_empty_quiz() {
-        let tsv = format_anki_tsv("Empty", &[]);
-        assert_eq!(tsv, "");
-    }
-
-    #[test]
-    fn test_format_anki_tsv_out_of_bounds_answer() {
-        let quiz = vec![Question {
-            q: "Question".to_string(),
-            options: vec!["Only Option".to_string()],
-            answer: 99, // Out of bounds
-            explain: "Explanation".to_string(),
-        }];
-        let tsv = format_anki_tsv("Title", &quiz);
-        assert!(tsv.contains("<b>Correct:</b> <br><br><i>Explanation</i>"));
-    }
-
-    #[test]
-    fn test_sanitize_export_filename_special_chars() {
-        assert_eq!(sanitize_export_filename("STM32 GPIO: Blinky (PA5)"), "stm32-gpio--blinky--pa5-");
-        assert_eq!(sanitize_export_filename("C/C++ & Embedded"), "c-c-----embedded");
-        assert_eq!(sanitize_export_filename("Simple"), "simple");
     }
 }

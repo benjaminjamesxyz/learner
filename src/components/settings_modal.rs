@@ -133,21 +133,11 @@ pub fn SettingsModal(
     let export_json = move |_| {
         match crate::db::export_all_json() {
             Ok(json_str) => {
-                let js = format!(
-                    r#"
-                    const blob = new Blob([{:?}], {{ type: 'application/json;charset=utf-8' }});
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = 'embedded-systems-library.json';
-                    document.body.appendChild(a);
-                    a.click();
-                    document.body.removeChild(a);
-                    URL.revokeObjectURL(url);
-                    "#,
-                    json_str
+                crate::export::download(
+                    "application/json;charset=utf-8",
+                    "embedded-systems-library.json",
+                    &json_str,
                 );
-                let _ = document::eval(&js);
                 test_result.set(("✓ Library backup exported".to_string(), true));
             }
             Err(_) => {

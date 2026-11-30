@@ -1,4 +1,4 @@
-use crate::ai::{ai_chat, antigravity_chat, AgChatMsg};
+use crate::ai::{complete, AgChatMsg};
 use crate::markdown::render_markdown;
 use crate::state::{Lesson, Settings};
 use dioxus::prelude::*;
@@ -118,11 +118,7 @@ fn send_chat_message(
             });
         }
 
-        let result = if s.provider == "antigravity" {
-            antigravity_chat(&s.ag_model, &msgs, None, None, None).await
-        } else {
-            ai_chat(&s.base_url, &s.api_key, &s.model, &msgs).await
-        };
+        let result = complete(&s, &msgs, None, None).await;
 
         match result {
             Ok(reply) => {

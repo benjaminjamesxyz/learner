@@ -1,5 +1,6 @@
 //! Google Cloud Code Assist & OpenAI-compatible AI backend for Dioxus.
 
+use crate::state::Settings;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -600,6 +601,20 @@ pub fn resolve_openai_url(base_url: &str) -> String {
     }
 }
 
+/// Sends `messages` through the provider configured in `settings`.
+pub async fn complete(
+    s: &Settings,
+    messages: &[AgChatMsg],
+    max_output_tokens: Option<i64>,
+    timeout_secs: Option<u64>,
+) -> Result<String, String> {
+    if s.provider == "antigravity" {
+        antigravity_chat(&s.ag_model, messages, max_output_tokens, timeout_secs, None).await
+    } else {
+        ai_chat(&s.base_url, &s.api_key, &s.model, messages).await
+    }
+}
+
 pub async fn ai_chat(
     base_url: &str,
     api_key: &str,
@@ -660,35 +675,33 @@ pub async fn ai_chat(
     // fresh connection usually resumes cleanly.
     const IDLE_TIMEOUT: u64 = 120;
     let mut full_text = String::new();
-    let mut pending_resp = Some(resp);
+    let mut first_resp = Some(resp);
     'attempt: for attempt in 0..2 {
-        if attempt > 0 {
-            full_text.clear();
-        }
-        // Re-send the request on retry (the dropped response is unusable).
-        let resp = if attempt == 0 {
-            pending_resp
-                .take()
-                .expect("first attempt carries the original response")
-        } else {
-            let mut retry_req = client
-                .post(&url)
-                .json(&OpenAiChatRequest {
-                    model,
-                    messages,
-                    stream: true,
-                });
-            if !api_key.is_empty() {
-                retry_req = retry_req.bearer_auth(api_key);
-            }
-            match retry_req.send().await {
-                Ok(r) if r.status().is_success() => r,
-                Ok(r) => {
-                    let st = r.status();
-                    let body = r.text().await.unwrap_or_default();
-                    return Err(format!("retry HTTP {st}: {}", body.chars().take(300).collect::<String>()));
+        let resp = match (attempt, first_resp.take()) {
+            // The first attempt streams the original response.
+            (0, Some(resp)) => resp,
+            // Retry: re-send the request (the dropped response is unusable).
+            _ => {
+                full_text.clear();
+                let mut retry_req = client
+                    .post(&url)
+                    .json(&OpenAiChatRequest {
+                        model,
+                        messages,
+                        stream: true,
+                    });
+                if !api_key.is_empty() {
+                    retry_req = retry_req.bearer_auth(api_key);
                 }
-                Err(e) => return Err(format!("retry send failed: {e}")),
+                match retry_req.send().await {
+                    Ok(r) if r.status().is_success() => r,
+                    Ok(r) => {
+                        let st = r.status();
+                        let body = r.text().await.unwrap_or_default();
+                        return Err(format!("retry HTTP {st}: {}", body.chars().take(300).collect::<String>()));
+                    }
+                    Err(e) => return Err(format!("retry send failed: {e}")),
+                }
             }
         };
         let mut byte_stream = resp.bytes_stream();
