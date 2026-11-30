@@ -1,3 +1,4 @@
+use crate::components::Dialog;
 use crate::state::{LessonMeta, Settings};
 use dioxus::prelude::*;
 
@@ -147,7 +148,10 @@ pub fn SettingsModal(
     };
 
     let reset_progress = move |_| {
-        let _ = crate::db::clear_progress();
+        if let Err(e) = crate::db::clear_progress() {
+            test_result.set((format!("✗ Could not reset progress: {e}"), false));
+            return;
+        }
         completed.write().clear();
         test_result.set(("✓ Progress reset to 0".to_string(), true));
     };
@@ -157,17 +161,10 @@ pub fn SettingsModal(
     let (test_text, test_pass) = test_result.read().clone();
 
     rsx! {
-        // Overlay backdrop
-        div {
-            class: "dialog-backdrop",
-            style: "position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65); z-index: 999; backdrop-filter: blur(2px);",
-            onclick: move |_| close_dialog(&settings.read().font, open, on_close),
-        }
-
-        dialog {
+        Dialog {
             id: "settings-dialog",
-            open: true,
-            style: "position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 1000; margin: 0; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.7); max-height: 90vh; overflow-y: auto;",
+            style: "max-height: 90vh; overflow-y: auto;",
+            on_close: move |_| close_dialog(&settings.read().font, open, on_close),
             form {
                 class: "settings-form",
                 onsubmit: move |e| {
@@ -481,9 +478,13 @@ pub fn SettingsModal(
                         onclick: move |_| {
                             if *delete_all_armed.read() {
                                 delete_all_armed.set(false);
-                                let _ = crate::db::delete_all_lessons(settings.read().domain);
-                                lessons.write().clear();
-                                completed.write().clear();
+                                match crate::db::delete_all_lessons(settings.read().domain) {
+                                    Ok(()) => {
+                                        lessons.write().clear();
+                                        completed.write().clear();
+                                    }
+                                    Err(e) => test_result.set((format!("✗ Could not delete lessons: {e}"), false)),
+                                }
                             } else {
                                 delete_all_armed.set(true);
                             }

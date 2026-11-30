@@ -1,3 +1,4 @@
+use crate::components::Dialog;
 use dioxus::prelude::*;
 
 #[allow(dead_code)]
@@ -155,17 +156,9 @@ pub fn Bitfield(
     };
 
     rsx! {
-        // Overlay backdrop
-        div {
-            class: "dialog-backdrop",
-            style: "position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65); z-index: 999; backdrop-filter: blur(2px);",
-            onclick: move |_| close_dialog(open, on_close),
-        }
-
-        dialog {
+        Dialog {
             id: "playground-dialog",
-            open: true,
-            style: "position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 1000; margin: 0; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.7);",
+            on_close: move |_| close_dialog(open, on_close),
             div {
                 class: "pg-wrap",
                 div {

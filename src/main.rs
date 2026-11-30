@@ -135,7 +135,9 @@ fn App() -> Element {
         }
         s.domain = d;
         s.domain_chosen = chosen || s.domain_chosen;
-        let _ = db::save_settings(&s);
+        if let Err(e) = db::save_settings(&s) {
+            eprintln!("[db] save settings failed: {e}");
+        }
         settings.set(s);
         let metas = db::get_lesson_metas_for(d);
         let next_id = metas.first().map(|m| m.id.clone());
@@ -443,7 +445,11 @@ fn App() -> Element {
                 },
                 due_count: due_count,
                 on_delete_all: move |_| {
-                    let _ = db::delete_all_lessons(settings.read().domain);
+                    if let Err(e) = db::delete_all_lessons(settings.read().domain) {
+                        // Nothing was deleted, so the library list must stay as it is.
+                        eprintln!("[db] delete all failed: {e}");
+                        return;
+                    }
                     lessons.write().clear();
                     completed.write().clear();
                     current_id.set(None);
@@ -550,7 +556,9 @@ fn App() -> Element {
             lessons: lessons,
             completed: completed,
             on_save: move |new_settings: Settings| {
-                let _ = db::save_settings(&new_settings);
+                if let Err(e) = db::save_settings(&new_settings) {
+                    eprintln!("[db] save settings failed: {e}");
+                }
                 settings.set(new_settings);
                 show_settings.set(false);
             },

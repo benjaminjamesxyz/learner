@@ -1,3 +1,4 @@
+use crate::components::Dialog;
 use crate::state::LessonMeta;
 use dioxus::prelude::*;
 use std::collections::{HashMap, HashSet};
@@ -173,17 +174,10 @@ pub fn TopicGraph(
     };
 
     rsx! {
-        // Overlay backdrop
-        div {
-            class: "dialog-backdrop",
-            style: "position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65); z-index: 999; backdrop-filter: blur(2px);",
-            onclick: move |_| close_dialog(open, on_close),
-        }
-
-        dialog {
+        Dialog {
             id: "graph-dialog",
-            open: true,
-            style: "position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 1000; margin: 0; width: 1060px; max-width: 95vw; height: 780px; max-height: 92vh; display: flex; flex-direction: column; padding: 20px 24px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.7);",
+            style: "width: 1060px; max-width: 95vw; height: 780px; max-height: 92vh; display: flex; flex-direction: column; padding: 20px 24px;",
+            on_close: move |_| close_dialog(open, on_close),
             div {
                 style: "display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 8px;",
                 div {

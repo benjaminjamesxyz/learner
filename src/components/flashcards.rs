@@ -336,7 +336,9 @@ fn do_rate(deck: &std::rc::Rc<Vec<FlashCard>>, mut rated: Signal<Vec<bool>>, ind
         Some(c) => c,
         None => return,
     };
-    let _ = srs::rate_card(&card.card_id, &card.lesson_id, quality);
+    if let Err(e) = srs::rate_card(&card.card_id, &card.lesson_id, quality) {
+        eprintln!("[srs] rating not saved for '{}': {e}", card.question.q);
+    }
     let mut r = rated.write();
     if let Some(slot) = r.get_mut(idx) {
         *slot = true;
