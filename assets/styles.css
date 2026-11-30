@@ -390,6 +390,14 @@ button.related-item.suggest .r-hint { color: var(--accent); }
   color: var(--muted);
 }
 .lesson-item.active .tick { border-color: var(--accent); }
+/* Placeholder row for a lesson that is still being generated */
+.lesson-item.pending { content-visibility: visible; color: var(--muted); font-style: italic; cursor: progress; }
+.lesson-item.pending .tick { border-top-color: var(--accent); animation: lesson-spin 0.9s linear infinite; }
+.lesson-item.pending .li-text { animation: pulse 1s infinite; }
+@keyframes lesson-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .lesson-item.pending .tick, .lesson-item.pending .li-text { animation: none; }
+}
 
 /* ---------- lesson ---------- */
 #lesson-view { overflow-y: auto; padding: 24px 32px 48px; min-width: 0; }

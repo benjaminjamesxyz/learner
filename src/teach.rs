@@ -20,6 +20,8 @@ pub struct TeachCtx {
     pub home_open: Signal<bool>,
     pub last_generated: Signal<Option<Lesson>>,
     pub active_lesson: Signal<Option<Lesson>>,
+    /// Topics with a generation in flight; the sidebar lists them as placeholder rows.
+    pub pending_lessons: Signal<Vec<String>>,
 }
 
 /// Marks the UI busy and starts the elapsed-seconds ticker behind the status line.
@@ -89,9 +91,11 @@ fn spawn_one(ctx: &TeachCtx, topic: String, clears_generating: bool) {
         mut home_open,
         mut last_generated,
         mut active_lesson,
+        mut pending_lessons,
         ..
     } = *ctx;
 
+    pending_lessons.write().push(display_topic(&topic).to_string());
     spawn(async move {
         let res = generate_and_save(&s, &topic).await;
         if clears_generating {
@@ -112,6 +116,7 @@ fn spawn_one(ctx: &TeachCtx, topic: String, clears_generating: bool) {
                 status_message.set(err);
             }
         }
+        untrack(pending_lessons, display_topic(&topic));
     });
 }
 
@@ -186,6 +191,8 @@ pub fn do_generate_all(ctx: &TeachCtx, topics: &[String]) {
         let mut lessons = ctx.lessons;
         let s = ctx.settings.read().clone();
         let topic = topic.clone();
+        let mut pending_lessons = ctx.pending_lessons;
+        pending_lessons.write().push(display_topic(&topic).to_string());
         spawn(async move {
             match generate_and_save(&s, &topic).await {
                 Ok((_, meta)) => lessons.write().push(meta),
@@ -194,6 +201,7 @@ pub fn do_generate_all(ctx: &TeachCtx, topics: &[String]) {
                     failed.fetch_add(1, Ordering::SeqCst);
                 }
             }
+            untrack(pending_lessons, display_topic(&topic));
             if pending.fetch_sub(1, Ordering::SeqCst) == 1 {
                 generating.set(false);
                 let failed = failed.load(Ordering::SeqCst);
@@ -205,4 +213,15 @@ pub fn do_generate_all(ctx: &TeachCtx, topics: &[String]) {
             }
         });
     }
+}
+
+/// Curriculum cards hand over a full prompt; the sidebar row shows only the topic.
+fn display_topic(topic: &str) -> &str {
+    topic
+        .strip_prefix("Teach me this topic in depth: ")
+        .unwrap_or(topic)
+}
+
+fn untrack(mut pending: Signal<Vec<String>>, topic: &str) {
+    pending.write().retain(|t| t != topic);
 }

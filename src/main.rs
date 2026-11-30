@@ -82,6 +82,8 @@ fn App() -> Element {
     let status_message = use_signal(String::new);
     // Multi-topic plan produced from a single question
     let mut suggestions = use_signal(Vec::<prompts::TopicSuggestion>::new);
+    // Topics with a generation in flight; the sidebar shows them as placeholder rows.
+    let pending_lessons = use_signal(Vec::<String>::new);
     // Mobile drawers (CSS media queries turn these into off-canvas panels <720px)
     let mut sidebar_open = use_signal(|| false);
     let mut chat_open = use_signal(|| false);
@@ -95,6 +97,7 @@ fn App() -> Element {
         home_open,
         last_generated,
         active_lesson,
+        pending_lessons,
     };
 
     let handle_prev = Callback::new(move |_| {
@@ -402,6 +405,7 @@ fn App() -> Element {
                 lessons: lessons,
                 current_id: current_id,
                 completed: completed,
+                pending_lessons: pending_lessons,
                 search_query: search_query,
                 home_open: home_open,
                 domain: settings.read().domain,

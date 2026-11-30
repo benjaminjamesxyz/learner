@@ -6,6 +6,8 @@ pub fn Sidebar(
     lessons: Signal<Vec<LessonMeta>>,
     current_id: Signal<Option<String>>,
     completed: Signal<Vec<String>>,
+    /// Topics still being generated; shown as placeholder rows under the lesson list.
+    pending_lessons: Signal<Vec<String>>,
     search_query: Signal<String>,
     home_open: Signal<bool>,
     /// Active learning domain — controls the switcher highlight.
@@ -35,6 +37,7 @@ pub fn Sidebar(
     let all_lessons = lessons.read();
     let query = search_query.read().trim().to_lowercase();
     let completed_ids = completed.read();
+    let pending = pending_lessons.read().clone();
     let curr_id = current_id.read();
 
     let filtered_lessons = filter_lessons(&all_lessons, &query);
@@ -183,6 +186,15 @@ pub fn Sidebar(
             nav {
                 id: "lesson-list",
                 aria_label: "Lessons",
+                for topic in pending.iter() {
+                    div {
+                        key: "{topic}",
+                        class: "lesson-item pending",
+                        title: "This lesson is still being generated",
+                        span { class: "tick" }
+                        span { class: "li-text", "Generating: {topic}" }
+                    }
+                }
                 if !query.is_empty() && filtered_lessons.is_empty() {
                     div {
                         class: "sidebar-search-empty",
