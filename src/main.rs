@@ -46,7 +46,7 @@ fn App() -> Element {
     #[cfg(not(target_os = "android"))]
     shell::use_window_geometry();
 
-    let initial_settings = db::get_settings();
+    let initial_settings = ai::with_supported_models(db::get_settings());
     let all_metas = db::get_lesson_metas().unwrap_or_default();
     let initial_metas: Vec<LessonMeta> = all_metas
         .iter()

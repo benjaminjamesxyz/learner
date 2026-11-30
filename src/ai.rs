@@ -27,24 +27,23 @@ const MAX_OUTPUT_TOKENS: i64 = 8192;
 /// Z.AI GLM Coding Plan endpoint (OpenAI-compatible, no /v1 segment).
 pub const ZAI_CODING_BASE_URL: &str = "https://api.z.ai/api/coding/paas/v4";
 
+/// Models the GLM Coding Plan serves on that endpoint (legacy and current plans alike);
+/// the older glm-4.x ids are no longer part of the plan.
+pub const ZAI_CODING_MODELS: &[&str] = &["glm-5.4", "glm-5.3", "glm-5.3-flash"];
+pub const DEFAULT_ZAI_MODEL: &str = "glm-5.3-flash";
+
+/// Antigravity model ids exactly as `agy models` lists them (checked 2026-12-01, agy 1.5.11,
+/// free account). Gemini 4 Hydrogen is on every plan. Gemini 3.8 Flash is scheduled for
+/// removal (Google announced 2026-11-30) but still served, so it stays selectable. Neon,
+/// Carbon and Argon need Google AI Pro/Ultra and are not listed.
 pub const SUPPORTED_MODELS: &[&str] = &[
-    // Gemini 3.8 Flash — still served on free plans (verified via `agy models`)
-    "gemini-3.8-flash-low",
-    "gemini-3.8-flash-medium",
-    "gemini-3.8-flash-high",
-    "gemini-3.8-flash-tiered",
-    // Gemini 4 family (Pro/Ultra on Antigravity; Hydrogen also on free API tier).
-    // IDs follow the documented CLI form: gemini-4-hydrogen-xhigh et al.
     "gemini-4-hydrogen-low",
     "gemini-4-hydrogen-medium",
     "gemini-4-hydrogen-high",
     "gemini-4-hydrogen-xhigh",
-    "gemini-4-argon-low",
-    "gemini-4-argon-medium",
-    "gemini-4-argon-high",
-    "gemini-4-carbon-low",
-    "gemini-4-carbon-medium",
-    "gemini-4-carbon-high",
+    "gemini-3.8-flash-low",
+    "gemini-3.8-flash-medium",
+    "gemini-3.8-flash-high",
 ];
 
 fn user_agent(model: &str) -> String {
@@ -223,7 +222,7 @@ async fn discover_project(access: &str, user_override: Option<&str>) -> Result<S
         if let Ok(resp) = client
             .post(&url)
             .bearer_auth(access)
-            .header("User-Agent", user_agent("gemini-3.8-flash-low"))
+            .header("User-Agent", user_agent(crate::state::DEFAULT_ANTIGRAVITY_MODEL))
             .header("Client-Metadata", CLIENT_METADATA)
             .json(&serde_json::json!({
                 "cloudaicompanionProject": null,
@@ -397,6 +396,19 @@ pub async fn antigravity_login(gcp_project: Option<String>) -> Result<serde_json
 
 pub fn antigravity_models() -> Vec<String> {
     SUPPORTED_MODELS.iter().map(|s| s.to_string()).collect()
+}
+
+/// Model ids the account can no longer serve fall back to the current default, so a stored
+/// setting never points at a retired model. OpenAI-compatible ids stay untouched: they
+/// belong to whatever proxy the user configured.
+pub fn with_supported_models(mut s: Settings) -> Settings {
+    if !SUPPORTED_MODELS.contains(&s.ag_model.as_str()) {
+        s.ag_model = crate::state::DEFAULT_ANTIGRAVITY_MODEL.to_string();
+    }
+    if s.provider == "zai" && !ZAI_CODING_MODELS.contains(&s.model.as_str()) {
+        s.model = DEFAULT_ZAI_MODEL.to_string();
+    }
+    s
 }
 
 pub async fn resolve_antigravity_creds(
@@ -812,6 +824,30 @@ pub fn extract_candidate_text(v: &serde_json::Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_retired_models_fall_back_to_current_defaults() {
+        let antigravity = with_supported_models(Settings {
+            ag_model: "gemini-4-argon-low".to_string(),
+            ..Settings::default()
+        });
+        assert_eq!(antigravity.ag_model, crate::state::DEFAULT_ANTIGRAVITY_MODEL);
+
+        let zai = with_supported_models(Settings {
+            provider: "zai".to_string(),
+            model: "glm-4.6".to_string(),
+            ..Settings::default()
+        });
+        assert_eq!(zai.model, DEFAULT_ZAI_MODEL);
+
+        // OpenAI-compatible ids belong to the user's proxy and are never rewritten.
+        let proxy = with_supported_models(Settings {
+            provider: "openai".to_string(),
+            model: "my-local-model".to_string(),
+            ..Settings::default()
+        });
+        assert_eq!(proxy.model, "my-local-model");
+    }
 
     #[test]
     fn test_extract_candidate_text_direct() {

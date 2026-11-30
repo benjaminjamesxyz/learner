@@ -192,6 +192,10 @@ pub struct Settings {
     pub domain_chosen: bool,
 }
 
+/// Antigravity default: Gemini 4 Hydrogen at Low effort is served on every Google AI plan
+/// (fastest tier, same profile as the retired Gemini 3.8 Flash Low it replaces).
+pub const DEFAULT_ANTIGRAVITY_MODEL: &str = "gemini-4-hydrogen-low";
+
 fn default_provider() -> String {
     "antigravity".to_string()
 }
@@ -202,7 +206,7 @@ fn default_model() -> String {
     "gemini-4-hydrogen".to_string()
 }
 fn default_ag_model() -> String {
-    "gemini-3.8-flash-low".to_string()
+    DEFAULT_ANTIGRAVITY_MODEL.to_string()
 }
 fn default_font() -> String {
     "inter".to_string()
