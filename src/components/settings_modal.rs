@@ -85,21 +85,21 @@ pub fn SettingsModal(
             match res {
                 Ok(reply) => {
                     let clean = reply.trim();
-                    let short = if clean.len() > 40 { &clean[..40] } else { clean };
+                    let short: String = clean.chars().take(40).collect();
                     test_result.set((format!("✓ {}", short), true));
                 }
                 Err(e) => {
                     let clean = e.trim();
-                    let short = if clean.len() > 80 { &clean[..80] } else { clean };
+                    let short: String = clean.chars().take(80).collect();
                     test_result.set((format!("✗ {}", short), false));
                 }
             }
         });
     };
 
-    let import_status = use_signal(|| String::new());
+    let import_status = use_signal(String::new);
     let import_json = move |_| {
-        let mut status = import_status.clone();
+        let mut status = import_status;
         spawn(async move {
             // Read the picked file in JS, then upsert it into the library.
             let mut eval = document::eval(

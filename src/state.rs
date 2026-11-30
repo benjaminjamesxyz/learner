@@ -5,9 +5,10 @@ use std::path::PathBuf;
 /// Learning domain. Everything user-facing (prompts, curriculum, lesson
 /// library) is scoped to one domain; the user picks one at first launch
 /// and can switch from the sidebar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum Domain {
+    #[default]
     Embedded,
     SystemsDesign,
     ComputerArchitecture,
@@ -68,12 +69,6 @@ impl Domain {
             "ml-systems" => Some(Domain::MlSystems),
             _ => None,
         }
-    }
-}
-
-impl Default for Domain {
-    fn default() -> Self {
-        Domain::Embedded
     }
 }
 

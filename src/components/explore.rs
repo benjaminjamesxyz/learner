@@ -1,6 +1,6 @@
 use crate::db;
 use crate::prompts;
-use crate::state::{Domain, LessonMeta};
+use crate::state::{Domain, Lesson, LessonMeta};
 use dioxus::prelude::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -154,12 +154,21 @@ pub struct DynamicCard {
 }
 
 pub fn compute_dynamic_explore_cards(lessons: &[LessonMeta], domain: Domain) -> Vec<DynamicCard> {
+    compute_dynamic_explore_cards_with(lessons, domain, db::get_lesson)
+}
+
+/// `load` fetches a lesson by id; the library list only carries metadata.
+fn compute_dynamic_explore_cards_with(
+    lessons: &[LessonMeta],
+    domain: Domain,
+    load: impl Fn(&str) -> Option<Lesson>,
+) -> Vec<DynamicCard> {
     let mut cards = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
     // 1. Collect next lesson suggestions from the 3 most recently added lessons in library
     for meta in lessons.iter().rev().take(3) {
-        if let Some(l) = db::get_lesson(&meta.id) {
+        if let Some(l) = load(&meta.id) {
             for s in l.suggestions() {
                 let norm = s.topic.trim().to_lowercase();
                 if seen.contains(&norm) {
@@ -511,7 +520,6 @@ mod tests {
 
     #[test]
     fn test_compute_dynamic_explore_cards_surfaces_next_suggestions_and_excludes_existing() {
-        let _ = db::init_db();
         let parent_lesson = crate::state::Lesson {
             id: "parent-spi".to_string(),
             title: "SPI Bus Protocol".to_string(),
@@ -526,7 +534,6 @@ mod tests {
             created_at: Some(1700000000),
             domain: Domain::Embedded,
         };
-        let _ = db::save_lesson(&parent_lesson);
 
         // Library has SPI and I2C already
         let lessons = vec![
@@ -541,7 +548,10 @@ mod tests {
             },
         ];
 
-        let cards = compute_dynamic_explore_cards(&lessons, Domain::Embedded);
+        // Only the parent lesson is in the "library"; the loader stands in for the db.
+        let cards = compute_dynamic_explore_cards_with(&lessons, Domain::Embedded, |id| {
+            (id == "parent-spi").then(|| parent_lesson.clone())
+        });
         // "Quad-SPI and Octal-SPI Flash" should be surfaced as a new recommendation
         let qspi_card = cards.iter().find(|c| c.title == "Quad-SPI and Octal-SPI Flash");
         assert!(qspi_card.is_some(), "Next suggestion Quad-SPI should be surfaced");

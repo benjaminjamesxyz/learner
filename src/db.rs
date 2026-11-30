@@ -508,10 +508,19 @@ mod tests {
 
     #[test]
     fn test_db_init_and_metas() {
-        assert!(init_db().is_ok());
-        let metas = get_lesson_metas().unwrap();
+        // Never the real library: a fresh temp db goes through init (schema + seed) itself.
+        let conn = open_connection_at(&std::env::temp_dir().join(format!(
+            "embedded_learner_init_{}/init.db",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        )))
+        .expect("open temp db");
+        assert!(init_db_conn(&conn).is_ok());
+        let metas = get_lesson_metas_conn(&conn).unwrap();
         assert!(!metas.is_empty(), "metas should not be empty after seed");
-        let first = get_lesson(&metas[0].id);
+        let first = get_lesson_conn(&conn, &metas[0].id);
         assert!(first.is_some());
         assert!(!first.unwrap().body.is_empty());
     }
