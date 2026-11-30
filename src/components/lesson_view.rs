@@ -22,44 +22,65 @@ pub fn LessonView(
     #[props(default)]
     on_home: Option<EventHandler<()>>,
 ) -> Element {
-    let rendered_html = render_markdown(&lesson.body);
+    // The wrapper starts out hidden (`enhancing`, see styles.css) so the raw markdown never
+    // paints; the effect below removes the class once diagrams and highlighting are done.
+    let rendered_html = format!(
+        "<div class=\"md-body enhancing\">{}</div>",
+        render_markdown(&lesson.body)
+    );
 
-    // Post-mount / post-render evaluation for KaTeX, Mermaid, and WaveDrom
+    // Post-mount evaluation for KaTeX, Mermaid, and WaveDrom. Runs once per lesson; the
+    // wrapper's `enhancing` class doubles as the in-flight marker, so a late eval of a previous
+    // lesson either takes over the current body or stays out of the way.
     use_effect(use_reactive(&lesson.id, move |_| {
         spawn(async move {
             let eval_script = r#"
-                const body = document.getElementById('lesson-body');
-                if (body) {
-                    setTimeout(() => {
-                        if (window.renderMathInElement) {
+                (function() {
+                    let tries = 0;
+                    function go() {
+                        const body = document.getElementById('lesson-body');
+                        const wrap = body && body.firstElementChild;
+                        if (!wrap || !wrap.classList.contains('enhancing')) return;
+                        if (!window.enhanceDiagrams) {
+                            // Vendor scripts are injected by the shell right after mount.
+                            if (++tries > 150) { wrap.classList.remove('enhancing'); return; }
+                            setTimeout(go, 20);
+                            return;
+                        }
+                        (async function() {
                             try {
-                                window.renderMathInElement(body, {
-                                    delimiters: [
-                                        { left: "$$", right: "$$", display: true },
-                                        { left: "$", right: "$", display: false },
-                                        { left: "\\(", right: "\\)", display: false },
-                                        { left: "\\[", right: "\\]", display: true }
-                                    ],
-                                    throwOnError: false
-                                });
-                            } catch (e) {
-                                console.warn('KaTeX error:', e);
+                                if (window.renderMathInElement) {
+                                    try {
+                                        window.renderMathInElement(body, {
+                                            delimiters: [
+                                                { left: "$$", right: "$$", display: true },
+                                                { left: "$", right: "$", display: false },
+                                                { left: "\\(", right: "\\)", display: false },
+                                                { left: "\\[", right: "\\]", display: true }
+                                            ],
+                                            throwOnError: false
+                                        });
+                                    } catch (e) {
+                                        console.warn('KaTeX error:', e);
+                                    }
+                                }
+                                try {
+                                    await window.enhanceDiagrams(body);
+                                } catch (e) {
+                                    console.warn('enhanceDiagrams error:', e);
+                                }
+                                if (window.Prism && typeof window.Prism.highlightAllUnder === 'function') {
+                                    try {
+                                        window.Prism.highlightAllUnder(body);
+                                    } catch (e) {}
+                                }
+                            } finally {
+                                wrap.classList.remove('enhancing');
                             }
-                        }
-                        if (window.enhanceDiagrams) {
-                            try {
-                                window.enhanceDiagrams(body);
-                            } catch (e) {
-                                console.warn('enhanceDiagrams error:', e);
-                            }
-                        }
-                        if (window.Prism && typeof window.Prism.highlightAllUnder === 'function') {
-                            try {
-                                window.Prism.highlightAllUnder(body);
-                            } catch (e) {}
-                        }
-                    }, 50);
-                }
+                        })();
+                    }
+                    go();
+                })();
             "#;
             let _ = document::eval(eval_script);
         });

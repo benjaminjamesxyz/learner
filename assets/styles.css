@@ -78,6 +78,9 @@ body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  /* body is a column flexbox: never let a sibling (e.g. mermaid's temporary
+     render container appended to body) shrink the app shell. */
+  flex-shrink: 0;
 }
 body[data-font="atkinson"] {
   font-family: "Atkinson Hyperlegible", "Inter", "Adwaita Sans", "DejaVu Sans", system-ui, sans-serif;
@@ -437,6 +440,13 @@ button.related-item.suggest .r-hint { color: var(--accent); }
   font-size: 15.5px;
   max-width: 840px;
 }
+/* The lesson body markup is injected wrapped in `.md-body.enhancing` (lesson_view.rs); JS
+   removes `enhancing` once diagrams and code highlighting are done. Until then the body and
+   everything after it are not rendered: raw diagram source is never painted, nothing shifts,
+   and the view opens at the top. */
+#lesson-body .enhancing, #lesson-body:has(.enhancing) ~ * { display: none; }
+#lesson-body .md-body { animation: lesson-fade-in 0.12s ease-out; }
+@keyframes lesson-fade-in { from { opacity: 0; } }
 .markdown p { margin: 15px 0; }
 .markdown li { margin: 6px 0; line-height: 1.68; }
 .markdown h1 {
