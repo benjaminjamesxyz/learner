@@ -429,6 +429,26 @@
     }
   }
 
+  // Scale a drawing to the stage width without measuring it (the lesson body may still be
+  // hidden at this point): the browser resolves the percentage at layout time. A small
+  // diagram is blown up at most MAX_UPSCALE so a short flowchart does not become a poster.
+  // MIN_SCALE keeps wide diagrams (sequence charts) at least at 80% of natural size —
+  // smaller than that the labels stop being readable; they pan horizontally instead.
+  const MAX_UPSCALE = 1.5;
+  const MIN_SCALE = 0.8;
+  function fitToStage(stage) {
+    const svg = stage.querySelector("svg");
+    if (!svg) return;
+    const vb = (svg.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+    if (vb.length !== 4 || !(vb[2] > 0)) return;
+    svg.removeAttribute("width");
+    svg.removeAttribute("height");
+    svg.style.width = "100%";
+    svg.style.maxWidth = `min(100%, ${Math.round(vb[2] * MAX_UPSCALE)}px)`;
+    svg.style.minWidth = `${Math.round(vb[2] * MIN_SCALE)}px`;
+    svg.style.height = "auto";
+  }
+
   function attachDiagramViewer(wrap, stage, title) {
     let scale = 1.0;
     let panX = 0;
@@ -436,7 +456,7 @@
     let isPanning = false;
     let startX = 0;
     let startY = 0;
-
+    fitToStage(stage);
     function updateTransform() {
       const svg = stage.querySelector("svg");
       if (!svg) return;
