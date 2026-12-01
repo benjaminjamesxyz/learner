@@ -96,29 +96,43 @@
     return obj;
   }
 
-  // Bit-field / packet-header layout renderer: fields flow left→right; wide
-  // lanes (>40 bits) wrap into 32-bit display rows so the SVG stays readable.
+  // Bit-field / packet-header layout renderer. Cells keep their bit proportions but never
+  // shrink below MIN_FIELD_W, so a 1-bit field still carries its name; rows wrap at MAX_ROW_W
+  // so the SVG renders close to 1:1 and labels stay legible. A legend under the drawing lists
+  // every field with its bit range, access and description, so nothing depends on hover.
   function renderBitfield(stage, spec) {
     const NS = "http://www.w3.org/2000/svg";
-    const laneBits = Math.min(128, Math.max(8, spec.bits));
-    const rowBits = laneBits > 40 ? 32 : laneBits;
-    const bitW = 26, laneH = 64, idxH = 20, pad = 6;
-    // Chunk fields into display rows, splitting only fields wider than a row.
-    const rows = [];
+    const BIT_W = 26, MIN_FIELD_W = 84, MAX_ROW_W = 860, laneH = 64, idxH = 20, pad = 6;
+    const laneBits = Math.max(8, spec.bits | 0 || 32);
+    // Lay the fields out from bit 0, splitting only fields wider than 32 bits.
+    const cells = [];
     let pos = 0;
     for (const f of spec.fields) {
-      let start = pos;
-      while (start < pos + f.bits) {
-        const ri = Math.floor(start / rowBits);
-        const end = Math.min(pos + f.bits, (ri + 1) * rowBits);
-        (rows[ri] ||= []).push({ ...f, lo: start, hi: end - 1 });
-        start = end;
+      let lo = pos, remaining = f.bits;
+      while (remaining > 0) {
+        const take = Math.min(remaining, 32);
+        cells.push({ ...f, bits: take, lo, hi: lo + take - 1 });
+        lo += take;
+        remaining -= take;
       }
       pos += f.bits;
     }
-    const rowCount = Math.max(1, Math.ceil(pos / rowBits));
-    const W = rowBits * bitW + pad * 2;
-    const H = rowCount * (idxH + laneH) + pad * 2;
+    if (pos < laneBits) cells.push({ name: "-", attr: "rsvd", bits: laneBits - pos, lo: pos, hi: laneBits - 1 });
+    // Pack rows from the top bit downward, MSB on the left, each no wider than MAX_ROW_W.
+    const rows = [[]];
+    let rowW = 0;
+    for (let i = cells.length - 1; i >= 0; i--) {
+      const c = cells[i];
+      const w = Math.max(c.bits * BIT_W, MIN_FIELD_W);
+      if (rowW > 0 && rowW + w > MAX_ROW_W) {
+        rows.push([]);
+        rowW = 0;
+      }
+      rows[rows.length - 1].push({ ...c, w });
+      rowW += w;
+    }
+    const W = Math.max(...rows.map((r) => r.reduce((n, c) => n + c.w, 0))) + pad * 2;
+    const H = rows.length * (idxH + laneH) + pad * 2;
     const el = (tag, attrs, text) => {
       const n = document.createElementNS(NS, tag);
       for (const k in attrs) n.setAttribute(k, attrs[k]);
@@ -127,14 +141,15 @@
     };
     const isReserved = (n) => !n || n === "-" || /^r(eserved|svd)/i.test(n);
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, style: "width:100%;height:auto;font-family:Inter,'Noto Sans',sans-serif" });
-    for (let ri = 0; ri < rowCount; ri++) {
+    rows.forEach((row, ri) => {
       const y = pad + ri * (idxH + laneH);
       const top = y + idxH;
-      const rowLo = ri * rowBits, rowHi = Math.min(rowLo + rowBits, laneBits) - 1;
-      svg.appendChild(el("text", { x: pad, y: y + 13, fill: "#9aa7bb", "font-size": 12 }, String(rowHi)));
-      svg.appendChild(el("text", { x: W - pad, y: y + 13, fill: "#9aa7bb", "font-size": 12, "text-anchor": "end" }, String(rowLo)));
-      for (const f of rows[ri] || []) {
-        const x = pad + (f.lo - rowLo) * bitW, w = (f.hi - f.lo + 1) * bitW;
+      const first = row[0], last = row[row.length - 1];
+      svg.appendChild(el("text", { x: pad, y: y + 13, fill: "#9aa7bb", "font-size": 12 }, String(first.hi)));
+      svg.appendChild(el("text", { x: W - pad, y: y + 13, fill: "#9aa7bb", "font-size": 12, "text-anchor": "end" }, String(last.lo)));
+      let x = pad;
+      for (const f of row) {
+        const w = f.w;
         const rsvd = isReserved(f.name);
         const rect = el("rect", {
           x, y: top, width: w, height: laneH,
@@ -143,9 +158,9 @@
         rect.appendChild(el("title", {}, `${f.name || "?"} [${f.hi}:${f.lo}]${f.attr ? " " + f.attr : ""}${f.desc ? " — " + f.desc : ""}`));
         svg.appendChild(rect);
         let label = rsvd ? "rsvd" : String(f.name);
-        let fs = 15;
+        let fs = 14;
         const fits = (t, size) => t.length * size * 0.62 <= w - 8;
-        if (!fits(label, fs)) fs = 11;
+        if (!fits(label, fs)) fs = 12;
         if (!fits(label, fs)) label = label.slice(0, Math.max(1, Math.floor((w - 8) / (fs * 0.62))) - 1) + "…";
         svg.appendChild(el("text", {
           x: x + w / 2, y: top + laneH / 2 - 2, fill: rsvd ? "#7b879b" : "#e6eaf0",
@@ -153,15 +168,43 @@
         }, label));
         svg.appendChild(el("text", {
           x: x + w / 2, y: top + laneH / 2 + 14, fill: "#9aa7bb", "font-size": 10, "text-anchor": "middle",
-        }, `${f.hi}:${f.lo}`));
-        if (f.attr && w >= 40) {
+        }, f.hi === f.lo ? String(f.lo) : `${f.hi}:${f.lo}`));
+        if (f.attr && !rsvd) {
           svg.appendChild(el("text", {
             x: x + w - 4, y: top + 12, fill: "#9aa7bb", "font-size": 9, "text-anchor": "end",
           }, String(f.attr)));
         }
+        x += w;
       }
-    }
+    });
     stage.appendChild(svg);
+
+    // Legend: one row per source field. Field text goes in via textContent, never HTML.
+    const legend = document.createElement("table");
+    legend.className = "bf-legend";
+    legend.innerHTML = `<thead><tr>${["Bits", "Field", "Access", "Description"].map((t) => `<th>${t}</th>`).join("")}</tr></thead>`;
+    const body = document.createElement("tbody");
+    const td = (t) => {
+      const d = document.createElement("td");
+      d.textContent = t;
+      return d;
+    };
+    let lo = 0;
+    for (const f of spec.fields) {
+      const hi = lo + f.bits - 1;
+      const tr = document.createElement("tr");
+      if (isReserved(f.name)) tr.className = "rsvd";
+      tr.append(
+        td(hi === lo ? String(lo) : `${hi}:${lo}`),
+        td(isReserved(f.name) ? "Reserved" : String(f.name)),
+        td(f.attr || ""),
+        td(f.desc || ""),
+      );
+      body.appendChild(tr);
+      lo += f.bits;
+    }
+    legend.appendChild(body);
+    stage.after(legend);
   }
 
   function repairMermaid(src) {
