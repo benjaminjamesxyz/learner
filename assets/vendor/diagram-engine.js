@@ -102,7 +102,7 @@
   // every field with its bit range, access and description, so nothing depends on hover.
   function renderBitfield(stage, spec) {
     const NS = "http://www.w3.org/2000/svg";
-    const BIT_W = 26, MIN_FIELD_W = 84, MAX_ROW_W = 860, laneH = 64, idxH = 20, pad = 6;
+    const BIT_W = 26, MIN_FIELD_W = 100, MAX_ROW_W = 860, laneH = 64, idxH = 22, pad = 6, rowGap = 8;
     const laneBits = Math.max(8, spec.bits | 0 || 32);
     // Lay the fields out from bit 0, splitting only fields wider than 32 bits.
     const cells = [];
@@ -132,7 +132,7 @@
       rowW += w;
     }
     const W = Math.max(...rows.map((r) => r.reduce((n, c) => n + c.w, 0))) + pad * 2;
-    const H = rows.length * (idxH + laneH) + pad * 2;
+    const H = rows.length * (idxH + laneH + rowGap) - rowGap + pad * 2;
     const el = (tag, attrs, text) => {
       const n = document.createElementNS(NS, tag);
       for (const k in attrs) n.setAttribute(k, attrs[k]);
@@ -142,11 +142,11 @@
     const isReserved = (n) => !n || n === "-" || /^r(eserved|svd)/i.test(n);
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, style: "width:100%;height:auto;font-family:Inter,'Noto Sans',sans-serif" });
     rows.forEach((row, ri) => {
-      const y = pad + ri * (idxH + laneH);
+      const y = pad + ri * (idxH + laneH + rowGap);
       const top = y + idxH;
       const first = row[0], last = row[row.length - 1];
-      svg.appendChild(el("text", { x: pad, y: y + 13, fill: "#9aa7bb", "font-size": 12 }, String(first.hi)));
-      svg.appendChild(el("text", { x: W - pad, y: y + 13, fill: "#9aa7bb", "font-size": 12, "text-anchor": "end" }, String(last.lo)));
+      svg.appendChild(el("text", { x: pad, y: y + 15, fill: "#9aa7bb", "font-size": 12 }, String(first.hi)));
+      svg.appendChild(el("text", { x: W - pad, y: y + 15, fill: "#9aa7bb", "font-size": 12, "text-anchor": "end" }, String(last.lo)));
       let x = pad;
       for (const f of row) {
         const w = f.w;
@@ -158,22 +158,18 @@
         rect.appendChild(el("title", {}, `${f.name || "?"} [${f.hi}:${f.lo}]${f.attr ? " " + f.attr : ""}${f.desc ? " — " + f.desc : ""}`));
         svg.appendChild(rect);
         let label = rsvd ? "rsvd" : String(f.name);
-        let fs = 14;
-        const fits = (t, size) => t.length * size * 0.62 <= w - 8;
-        if (!fits(label, fs)) fs = 12;
-        if (!fits(label, fs)) label = label.slice(0, Math.max(1, Math.floor((w - 8) / (fs * 0.62))) - 1) + "…";
+        let fs = 13;
+        const fits = (t, size) => t.length * size * 0.72 <= w - 6;
+        if (!fits(label, fs)) fs = 11;
+        if (!fits(label, fs)) label = label.slice(0, Math.max(1, Math.floor((w - 6) / (fs * 0.72))) - 1) + "…";
         svg.appendChild(el("text", {
           x: x + w / 2, y: top + laneH / 2 - 2, fill: rsvd ? "#7b879b" : "#e6eaf0",
           "font-size": fs, "font-weight": 600, "text-anchor": "middle",
         }, label));
+        const idx = f.hi === f.lo ? String(f.lo) : `${f.hi}:${f.lo}`;
         svg.appendChild(el("text", {
           x: x + w / 2, y: top + laneH / 2 + 14, fill: "#9aa7bb", "font-size": 10, "text-anchor": "middle",
-        }, f.hi === f.lo ? String(f.lo) : `${f.hi}:${f.lo}`));
-        if (f.attr && !rsvd) {
-          svg.appendChild(el("text", {
-            x: x + w - 4, y: top + 12, fill: "#9aa7bb", "font-size": 9, "text-anchor": "end",
-          }, String(f.attr)));
-        }
+        }, f.attr && !rsvd ? `${f.attr} · ${idx}` : idx));
         x += w;
       }
     });
