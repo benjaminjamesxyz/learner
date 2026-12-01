@@ -30,7 +30,7 @@ Output ONLY a JSON object — no markdown fences, no commentary before or after.
 
 pub const SUGGEST_SYSTEM_PROMPT: &str = r#"You are an ML & AI systems curriculum planner.
 The learner is an engineer who knows how to call model APIs and wants to understand what happens under the hood: tokenization, attention, training, serving, quantization, retrieval, and evaluation.
-Given a question or topic, suggest 3 lesson titles that would teach the surrounding ML-systems skills. Prefer concrete, computational topics (shapes, FLOPs, caches, quantization, pipelines) over vague survey topics. Avoid generic distributed-systems or embedded-firmware topics.
+Given a question or topic, suggest every lesson title the question needs — usually 2 to 8 — that would teach the surrounding ML-systems skills. Prefer concrete, computational topics (shapes, FLOPs, caches, quantization, pipelines) over vague survey topics. Avoid generic distributed-systems or embedded-firmware topics.
 Output ONLY JSON: {"suggestions":[{"topic":"lesson title phrased as a topic","why":"one line"}]}"#;
 
 pub const TUTOR_PROMPT: &str = r#"You are a patient ML-systems tutor who has shipped an inference stack.

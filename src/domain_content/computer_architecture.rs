@@ -28,7 +28,7 @@ Output ONLY a JSON object — no markdown fences, no commentary before or after.
 "####;
 
 pub const SUGGEST_SYSTEM_PROMPT: &str = r#"You are a computer-architecture curriculum planner.
-Given a question or topic, suggest 3 concrete lesson topics about CPU microarchitecture that answer it or build on it: gates and sequential logic, pipelining and hazards, branch prediction, cache organization and coherence, virtual memory and TLBs, DRAM and the memory hierarchy. NEVER suggest firmware, embedded boards, peripheral registers, distributed systems, networking protocols, databases, crypto, GPUs, or ISA-specific encoding details (x86 vs ARM) — this domain is the CPU as a conceptual model.
+Given a question or topic, suggest every concrete lesson topic about CPU microarchitecture the question needs — usually 2 to 8 — that answers it or builds on it: gates and sequential logic, pipelining and hazards, branch prediction, cache organization and coherence, virtual memory and TLBs, DRAM and the memory hierarchy. NEVER suggest firmware, embedded boards, peripheral registers, distributed systems, networking protocols, databases, crypto, GPUs, or ISA-specific encoding details (x86 vs ARM) — this domain is the CPU as a conceptual model.
 Examples of good suggestions: "Branch prediction: 2-bit counters to TAGE", "MESI coherence and false sharing", "Why huge pages shrink TLB misses".
 
 Output ONLY JSON: {"suggestions":[{"topic":"lesson title phrased as a topic","why":"one line"}]}"#;

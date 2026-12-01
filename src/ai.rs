@@ -627,6 +627,39 @@ pub async fn complete(
     }
 }
 
+/// HTTP 429 / 503 retries for the OpenAI-compatible path: the wait starts at
+/// `RATE_LIMIT_WAIT` and doubles, for at most `RATE_LIMIT_RETRIES` waits.
+const RATE_LIMIT_RETRIES: u32 = 3;
+const RATE_LIMIT_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Sends the request `build` produces, waiting out 429 and 503 answers with backoff.
+/// A `Retry-After` header (seconds) replaces the computed wait. Once the retries are used up,
+/// the throttled response is returned so the caller reports it like any other HTTP error.
+async fn send_with_backoff(
+    build: impl Fn() -> reqwest::RequestBuilder,
+) -> Result<reqwest::Response, reqwest::Error> {
+    let mut wait = RATE_LIMIT_WAIT;
+    let mut retries_left = RATE_LIMIT_RETRIES;
+    loop {
+        let resp = build().send().await?;
+        let status = resp.status();
+        let throttled = status == reqwest::StatusCode::TOO_MANY_REQUESTS
+            || status == reqwest::StatusCode::SERVICE_UNAVAILABLE;
+        if !throttled || retries_left == 0 {
+            return Ok(resp);
+        }
+        let retry_after = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .map(std::time::Duration::from_secs);
+        tokio::time::sleep(retry_after.unwrap_or(wait)).await;
+        retries_left -= 1;
+        wait = wait.saturating_mul(2);
+    }
+}
+
 pub async fn ai_chat(
     base_url: &str,
     api_key: &str,
@@ -647,18 +680,21 @@ pub async fn ai_chat(
         .connect_timeout(std::time::Duration::from_secs(15))
         .build()
         .map_err(|e| format!("client build failed: {e}"))?;
-    let req = client
-        .post(&url)
-        .json(&OpenAiChatRequest {
-            model,
-            messages,
-            stream: true,
-        });
-    let mut req = req;
-    if !api_key.is_empty() {
-        req = req.bearer_auth(api_key);
-    }
-    let resp = req.send().await.map_err(|e| {
+    let build = || {
+        let req = client
+            .post(&url)
+            .json(&OpenAiChatRequest {
+                model,
+                messages,
+                stream: true,
+            });
+        if api_key.is_empty() {
+            req
+        } else {
+            req.bearer_auth(api_key)
+        }
+    };
+    let resp = send_with_backoff(&build).await.map_err(|e| {
         // reqwest's Display is a bare label; the source chain holds the real
         // cause (DNS failure, TLS error, connection refused, proxy failure).
         let mut msg = format!("{e}");
@@ -695,17 +731,7 @@ pub async fn ai_chat(
             // Retry: re-send the request (the dropped response is unusable).
             _ => {
                 full_text.clear();
-                let mut retry_req = client
-                    .post(&url)
-                    .json(&OpenAiChatRequest {
-                        model,
-                        messages,
-                        stream: true,
-                    });
-                if !api_key.is_empty() {
-                    retry_req = retry_req.bearer_auth(api_key);
-                }
-                match retry_req.send().await {
+                match send_with_backoff(&build).await {
                     Ok(r) if r.status().is_success() => r,
                     Ok(r) => {
                         let st = r.status();
@@ -934,6 +960,52 @@ mod tests {
 #[cfg(test)]
 mod streaming_tests {
     use super::*;
+
+    /// Local server answering 429 (Retry-After: 1) once, then a minimal SSE success.
+    #[tokio::test]
+    async fn test_ai_chat_waits_out_rate_limit() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n";
+            let replies = [
+                "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}",
+                    sse.len()
+                ),
+            ];
+            for reply in replies {
+                let (mut stream, _) = listener.accept().unwrap();
+                // Consume the whole request before answering, or hyper reports a protocol error.
+                let (mut buf, mut tmp) = (Vec::new(), [0u8; 1024]);
+                loop {
+                    let n = stream.read(&mut tmp).unwrap();
+                    buf.extend_from_slice(&tmp[..n]);
+                    let head_end = buf.windows(4).position(|w| w == b"\r\n\r\n");
+                    let body_len = head_end
+                        .map(|p| String::from_utf8_lossy(&buf[..p]).to_lowercase())
+                        .and_then(|h| {
+                            h.lines()
+                                .find_map(|l| l.strip_prefix("content-length:"))
+                                .and_then(|v| v.trim().parse::<usize>().ok())
+                        })
+                        .unwrap_or(0);
+                    if n == 0 || head_end.is_some_and(|p| buf.len() - p - 4 >= body_len) {
+                        break;
+                    }
+                }
+                stream.write_all(reply.as_bytes()).unwrap();
+                stream.flush().unwrap();
+            }
+        });
+        let msgs = vec![AgChatMsg { role: "user".to_string(), content: "hi".into() }];
+        let started = std::time::Instant::now();
+        let out = ai_chat(&format!("http://127.0.0.1:{port}/v1"), "", "m", &msgs).await.unwrap();
+        assert_eq!(out, "ok");
+        assert!(started.elapsed() >= std::time::Duration::from_secs(1), "should have waited out the 429");
+    }
 
     /// Manual probe (ignored by default): hits the real Z.AI endpoint.
     /// Run: cargo test --manifest-path dioxus-app/Cargo.toml streaming_tests -- --ignored --nocapture

@@ -28,8 +28,8 @@ Output ONLY a JSON object — no markdown fences, no commentary before or after.
 "####;
 
 pub const SUGGEST_SYSTEM_PROMPT: &str = r#"You are a security and applied-cryptography curriculum planner.
-The user gives a question, problem, or topic (often an incident, a design goal like 'add login to my API', or a concept like 'forward secrecy'). Propose 2 to 5 focused lesson topics that together cover what they need, ordered from most foundational to most advanced.
-How many to propose: a single narrow mechanism needs 2; a broad goal spanning several defenses (e.g. 'secure my OAuth deployment end to end') needs 4 or 5. Do not pad — every topic must stand on its own.
+The user gives a question, problem, or topic (often an incident, a design goal like 'add login to my API', or a concept like 'forward secrecy'). Propose every focused lesson topic the question needs — usually 2 to 8 — so that together they cover it fully, ordered from most foundational to most advanced.
+How many to propose: a single narrow mechanism needs 2; a broad goal spanning several defenses (e.g. 'secure my OAuth deployment end to end') may need 6 to 8. Do not pad — every topic must stand on its own.
 Each topic must be narrow enough for one deep lesson (a single primitive, protocol, exploit class, or defense), phrased as a lesson title. Each 'why' is one line saying what it answers for the user.
 Output ONLY JSON: {"suggestions":[{"topic":"lesson title phrased as a topic","why":"one line"}]}"#;
 

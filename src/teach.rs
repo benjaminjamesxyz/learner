@@ -148,7 +148,7 @@ pub fn do_suggest(
             },
         ];
 
-        let res = ai::complete(&s, &messages, Some(1024), Some(60)).await;
+        let res = ai::complete(&s, &messages, Some(2048), Some(60)).await;
         match res {
             Ok(reply) => match prompts::parse_suggestions(&reply) {
                 Ok(list) => {
@@ -168,8 +168,12 @@ pub fn do_suggest(
     });
 }
 
-/// Generates every suggestion in the plan in parallel; `generating` clears when the last
-/// one finishes, and the final status line counts the failures.
+/// Concurrent generations the Z.AI coding plan takes without a 429 (measured 2026-12-01:
+/// 5 clean, 8 got one request rejected). A larger plan queues behind this many permits.
+pub const MAX_PARALLEL_GENERATIONS: usize = 5;
+
+/// Generates every suggestion in the plan, at most `MAX_PARALLEL_GENERATIONS` at a time.
+/// `generating` clears when the last one finishes; the final status line counts the failures.
 pub fn do_generate_all(ctx: &TeachCtx, topics: &[String]) {
     if topics.is_empty() {
         return;
@@ -180,20 +184,24 @@ pub fn do_generate_all(ctx: &TeachCtx, topics: &[String]) {
     begin(
         generating,
         status_message,
-        format!("Generating {total} lessons in parallel"),
+        format!("Generating {total} lessons, {MAX_PARALLEL_GENERATIONS} at a time"),
     );
 
+    let permits = Arc::new(tokio::sync::Semaphore::new(MAX_PARALLEL_GENERATIONS));
     let pending = Arc::new(AtomicUsize::new(total));
     let failed = Arc::new(AtomicUsize::new(0));
     for topic in topics {
+        let permits = Arc::clone(&permits);
         let pending = Arc::clone(&pending);
         let failed = Arc::clone(&failed);
         let mut lessons = ctx.lessons;
         let s = ctx.settings.read().clone();
         let topic = topic.clone();
         let mut pending_lessons = ctx.pending_lessons;
-        pending_lessons.write().push(display_topic(&topic).to_string());
         spawn(async move {
+            // Queued lessons wait here for a free slot; the sidebar row appears once work starts.
+            let _permit = permits.acquire().await;
+            pending_lessons.write().push(display_topic(&topic).to_string());
             match generate_and_save(&s, &topic).await {
                 Ok((_, meta)) => lessons.write().push(meta),
                 Err(err) => {
@@ -202,6 +210,7 @@ pub fn do_generate_all(ctx: &TeachCtx, topics: &[String]) {
                 }
             }
             untrack(pending_lessons, display_topic(&topic));
+            drop(_permit);
             if pending.fetch_sub(1, Ordering::SeqCst) == 1 {
                 generating.set(false);
                 let failed = failed.load(Ordering::SeqCst);
