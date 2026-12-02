@@ -157,6 +157,9 @@ pub fn ChatPanel(
     settings: Signal<Settings>,
     #[props(default)]
     has_any_lessons: bool,
+    /// Desktop only: hides the panel (mobile hides it via the drawer scrim/FABs).
+    #[props(default)]
+    on_close: Option<EventHandler<()>>,
 ) -> Element {
     let mut chats = use_signal(HashMap::<String, Vec<ChatMessage>>::new);
     let is_pending = use_signal(|| false);
@@ -191,6 +194,16 @@ pub fn ChatPanel(
                         }
                     },
                     "↺"
+                }
+                if let Some(h) = on_close {
+                    button {
+                        r#type: "button",
+                        id: "btn-close-chat",
+                        class: "ghost",
+                        title: "Hide AI Tutor (Ctrl+E)",
+                        onclick: move |_| h.call(()),
+                        "✕"
+                    }
                 }
             }
 

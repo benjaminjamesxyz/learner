@@ -464,6 +464,15 @@ pub fn SettingsModal(
                         "Export Library (JSON)"
                     }
                     button {
+                        r#type: "submit",
+                        id: "btn-save",
+                        "Save"
+                    }
+                }
+
+                div {
+                    class: "settings-actions danger-zone",
+                    button {
                         r#type: "button",
                         id: "btn-reset-progress",
                         class: "ghost danger",
@@ -493,11 +502,6 @@ pub fn SettingsModal(
                         } else {
                             "Delete all lessons"
                         }
-                    }
-                    button {
-                        r#type: "submit",
-                        id: "btn-save",
-                        "Save"
                     }
                 }
             }

@@ -5,6 +5,19 @@ use pulldown_cmark::{html, CodeBlockKind, CowStr, Event, Options, Parser, Tag, T
 /// Code blocks with language "wavedrom" or "mermaid" are converted into
 /// <div class="language-wavedrom">...</div> and <div class="language-mermaid">...</div> wrappers.
 /// Inline $...$ and block $$...$$ KaTeX formulas are preserved intact for client-side auto-render.
+/// Lesson bodies open with an H1 repeating the title the header already shows.
+pub fn strip_leading_h1(md: &str) -> &str {
+    let trimmed = md.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("# ") {
+        match rest.find('\n') {
+            Some(i) => rest[i + 1..].trim_start_matches('\n'),
+            None => "",
+        }
+    } else {
+        md
+    }
+}
+
 pub fn render_markdown(md: &str) -> String {
     let mut options = Options::empty();
     options.insert(Options::ENABLE_TABLES);

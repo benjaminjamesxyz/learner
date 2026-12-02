@@ -3,6 +3,9 @@ use crate::state::Question;
 
 #[component]
 pub fn QuizComponent(
+    /// Resets all picked/checked state when the surrounding lesson changes —
+    /// Dioxus reuses this component instance across lessons otherwise.
+    lesson_id: String,
     quiz: Vec<Question>,
     #[props(default)]
     on_complete: Option<EventHandler<()>>,
@@ -12,9 +15,10 @@ pub fn QuizComponent(
     // Keeps track of whether answers have been checked
     let mut checked = use_signal(|| false);
 
-    // Reset state if quiz changes length
-    use_effect(use_reactive(&quiz.len(), move |len| {
-        picks.set(vec![None; len]);
+    // Reset state if the quiz changes (new lesson or different question count)
+    let quiz_len = quiz.len();
+    use_effect(use_reactive(&lesson_id, move |_| {
+        picks.set(vec![None; quiz_len]);
         checked.set(false);
     }));
 

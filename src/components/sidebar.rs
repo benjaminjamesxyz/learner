@@ -29,9 +29,15 @@ pub fn Sidebar(
     due_count: Option<Signal<usize>>,
     #[props(default)]
     on_delete_all: Option<EventHandler<()>>,
+    /// Desktop chat-panel toggle (mobile uses the floating FABs).
+    #[props(default)]
+    on_toggle_chat: Option<EventHandler<()>>,
+    #[props(default)]
+    chat_open: bool,
 ) -> Element {
     let mut delete_arm_id = use_signal(|| None::<String>);
     let mut delete_all_armed = use_signal(|| false);
+    let mut domain_menu_open = use_signal(|| false);
     // Debounce buffer for search; search_query only updates after 150ms of typing idle
     let mut pending_query = use_signal(|| search_query.read().clone());
     let all_lessons = lessons.read();
@@ -54,10 +60,24 @@ pub fn Sidebar(
                     title: "Click to go Home",
                     onclick: move |_| on_home.call(()),
                     span { class: "chip-logo", "⌁" }
-                    span { style: "font-weight: 600; font-size: 13.5px; color: var(--fg);", "{domain.label()}" }
                 }
                 div {
                     style: "display: flex; align-items: center; gap: 4px;",
+                    if let Some(h) = on_toggle_chat {
+                        button {
+                            id: "btn-chat-toggle",
+                            class: "ghost",
+                            style: if chat_open {
+                                "padding: 4px 6px; font-size: 12px; color: var(--accent); border-color: var(--accent); background: rgba(79,163,255,0.12);"
+                            } else {
+                                "padding: 4px 6px; font-size: 12px;"
+                            },
+                            title: "AI Tutor (Ctrl+E)",
+                            aria_label: "Toggle AI tutor panel",
+                            onclick: move |_| h.call(()),
+                            "💬"
+                        }
+                    }
                     button {
                         id: "btn-home-icon",
                         class: "ghost",
@@ -90,27 +110,40 @@ pub fn Sidebar(
                 }
             }
 
-            // Domain switcher: picks which curriculum/library is shown
+            // Domain switcher: picks which curriculum/library is shown.
+            // Custom menu instead of <select>: the native popup ignores the app theme.
             div {
-                class: "domain-switch",
-                style: "display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 10px 10px 0;",
-                for d in Domain::ALL {
-                    button {
-                        key: "{d.as_str()}",
-                        class: if d == domain { "domain-btn active" } else { "domain-btn" },
-                        style: "margin: 0; padding: 7px 0; font-size: 17px; font-weight: 500; text-align: center;",
-                        title: "{d.label()}",
-                        aria_label: "Switch to {d.label()}",
-                        onclick: move |_| on_switch_domain.call(d),
-                        match d {
-                            Domain::Embedded => "⚡",
-                            Domain::SystemsDesign => "🏗",
-                            Domain::ComputerArchitecture => "🔬",
-                            Domain::Networking => "🌐",
-                            Domain::DatabaseInternals => "🗄",
-                            Domain::SecurityCryptography => "🔐",
-                            Domain::OsInternals => "🐧",
-                            Domain::MlSystems => "🤖",
+                class: "domain-select-wrap",
+                button {
+                    id: "btn-domain-select",
+                    class: "domain-select",
+                    title: "Switch learning domain",
+                    aria_label: "Switch learning domain",
+                    aria_expanded: "{*domain_menu_open.read()}",
+                    onclick: move |_| domain_menu_open.toggle(),
+                    span { class: "domain-select-label", "{domain.label()}" }
+                    span { class: "domain-select-caret", "▾" }
+                }
+                if *domain_menu_open.read() {
+                    div {
+                        class: "domain-select-backdrop",
+                        onclick: move |_| domain_menu_open.set(false),
+                    }
+                    div {
+                        class: "domain-select-menu",
+                        role: "listbox",
+                        for d in Domain::ALL {
+                            button {
+                                key: "{d.as_str()}",
+                                class: if d == domain { "domain-option active" } else { "domain-option" },
+                                role: "option",
+                                aria_selected: "{d == domain}",
+                                onclick: move |_| {
+                                    domain_menu_open.set(false);
+                                    on_switch_domain.call(d);
+                                },
+                                "{d.label()}"
+                            }
                         }
                     }
                 }

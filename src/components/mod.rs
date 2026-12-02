@@ -4,7 +4,6 @@ pub mod dialog;
 pub mod domain_picker;
 pub mod explore;
 pub mod flashcards;
-pub mod header;
 pub mod lesson_view;
 pub mod quiz;
 pub mod settings_modal;

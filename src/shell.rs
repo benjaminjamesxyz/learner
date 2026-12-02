@@ -49,6 +49,7 @@ fn window_icon() -> Option<dioxus::desktop::tao::window::Icon> {
 pub fn window_builder() -> WindowBuilder {
     let mut wb = WindowBuilder::new()
         .with_title("Embedded Systems Learner")
+        .with_decorations(false)
         .with_inner_size(LogicalSize::new(1280.0, 800.0))
         .with_window_icon(window_icon());
 

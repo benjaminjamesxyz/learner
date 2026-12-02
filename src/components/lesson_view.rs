@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use crate::components::quiz::QuizComponent;
-use crate::markdown::render_markdown;
+use crate::markdown::{render_markdown, strip_leading_h1};
 use crate::state::Lesson;
 
 #[component]
@@ -26,7 +26,7 @@ pub fn LessonView(
     // paints; the effect below removes the class once diagrams and highlighting are done.
     let rendered_html = format!(
         "<div class=\"md-body enhancing\">{}</div>",
-        render_markdown(&lesson.body)
+        render_markdown(strip_leading_h1(&lesson.body))
     );
 
     // Post-mount evaluation for KaTeX, Mermaid, and WaveDrom. Runs once per lesson; the
@@ -132,13 +132,6 @@ pub fn LessonView(
                         "🗂 Anki"
                     }
                     button {
-                        id: "btn-delete",
-                        class: "ghost danger",
-                        title: "Delete this lesson",
-                        onclick: move |_| on_delete.call(()),
-                        "Delete"
-                    }
-                    button {
                         id: "btn-complete",
                         class: "{complete_btn_class}",
                         onclick: move |_| on_toggle_complete.call(()),
@@ -167,6 +160,14 @@ pub fn LessonView(
                         onclick: move |_| on_next.call(()),
                         "Next →"
                     }
+                    span { class: "lesson-actions-spacer" }
+                    button {
+                        id: "btn-delete",
+                        class: "ghost danger",
+                        title: "Delete this lesson (asks to confirm)",
+                        onclick: move |_| on_delete.call(()),
+                        "Delete"
+                    }
                 }
             }
 
@@ -179,6 +180,7 @@ pub fn LessonView(
 
             // Embedded Quiz component
             QuizComponent {
+                lesson_id: lesson.id.clone(),
                 quiz: lesson.quiz.clone(),
                 on_complete: move |_| {
                     if !is_completed {

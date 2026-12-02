@@ -183,6 +183,7 @@ fn App() -> Element {
             let mut eval = document::eval(
                 r#"
                 document.addEventListener('click', function(e) {
+                    if (!window.matchMedia('(max-width: 720px)').matches) return;
                     var body = document.body;
                     var inSidebar = e.target.closest && e.target.closest('#sidebar');
                     var inChat = e.target.closest && e.target.closest('#chat-panel');
@@ -224,9 +225,15 @@ fn App() -> Element {
                     } else if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'n' || e.key === 'N')) {
                         e.preventDefault();
                         dioxus.send('new');
-                    } else if e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F') {
+                    } else if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F')) {
                         e.preventDefault();
                         dioxus.send('search');
+                    } else if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'g' || e.key === 'G')) {
+                        e.preventDefault();
+                        dioxus.send('graph');
+                    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'e' || e.key === 'E')) {
+                        e.preventDefault();
+                        dioxus.send('chat');
                     } else if (e.key === 'Escape') {
                         e.preventDefault();
                         dioxus.send('esc');
@@ -276,6 +283,8 @@ fn App() -> Element {
                         );
                     }
                     "settings" => show_settings.set(true),
+                    "graph" => show_graph.set(true),
+                    "chat" => chat_open.toggle(),
                     _ => {}
                 }
             }
@@ -398,7 +407,7 @@ fn App() -> Element {
         }
 
         div {
-            class: "layout",
+            class: if *chat_open.read() { "layout chat-open" } else { "layout" },
             id: "app-root",
 
             Sidebar {
@@ -409,6 +418,8 @@ fn App() -> Element {
                 search_query: search_query,
                 home_open: home_open,
                 domain: settings.read().domain,
+                chat_open: *chat_open.read(),
+                on_toggle_chat: move |_| chat_open.toggle(),
                 on_switch_domain: move |d: Domain| switch_domain(d, true),
                 on_delete: handle_delete_by_id,
                 on_navigated: move |_| {
@@ -528,10 +539,13 @@ fn App() -> Element {
                 }
             }
 
-            ChatPanel {
-                lesson: active_lesson.read().clone(),
-                settings: settings,
-                has_any_lessons: !lessons.read().is_empty(),
+            if *chat_open.read() {
+                ChatPanel {
+                    lesson: active_lesson.read().clone(),
+                    settings: settings,
+                    has_any_lessons: !lessons.read().is_empty(),
+                    on_close: move |_| chat_open.set(false),
+                }
             }
         }
 

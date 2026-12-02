@@ -27,7 +27,7 @@ Version=1.0
 Name=Embedded Systems Learner
 GenericName=Embedded Systems Tutor
 Comment=Learn embedded systems: lessons, diagrams, quizzes, flashcards, AI tutor
-Exec=$PREFIX/bin/$NAME
+Exec=env WEBKIT_DISABLE_DMABUF_RENDERER=1 $PREFIX/bin/$NAME
 Icon=$NAME
 Terminal=false
 Categories=Education;

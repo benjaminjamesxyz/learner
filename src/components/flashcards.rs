@@ -33,7 +33,7 @@ pub fn FlashcardView(
     let deck_for_effect = std::rc::Rc::clone(&deck);
     use_effect(move || {
         let script = r#"
-            (function() {
+            (async function() {
                 const handler = function(e) {
                     const tag = document.activeElement && document.activeElement.tagName;
                     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
