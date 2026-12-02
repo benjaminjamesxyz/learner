@@ -12,8 +12,11 @@ AppDir:
     arch: amd64
     sources:
       - sourceline: deb http://archive.ubuntu.com/ubuntu/ jammy main universe
+        key_url: 'http://keyserver.ubuntu.com/pks/lookup?op=get&search=0x871920D1991BC93C'
       - sourceline: deb http://security.ubuntu.com/ubuntu/ jammy-security main universe
+        key_url: 'http://keyserver.ubuntu.com/pks/lookup?op=get&search=0x871920D1991BC93C'
       - sourceline: deb http://archive.ubuntu.com/ubuntu/ jammy-updates main universe
+        key_url: 'http://keyserver.ubuntu.com/pks/lookup?op=get&search=0x871920D1991BC93C'
     include:
       # direct runtime deps; appimage-builder shades the transitive tree
       - libwebkit2gtk-4.1-0
