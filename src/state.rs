@@ -263,7 +263,7 @@ pub fn app_data_dir() -> PathBuf {
             .map(|h| PathBuf::from(h).join(".local/share"))
     });
     match base {
-        Some(b) => b.join("com.simson.learner"),
+        Some(b) => b.join("com.benjaminjamesxyz.learner"),
         None => PathBuf::from("data"),
     }
 }

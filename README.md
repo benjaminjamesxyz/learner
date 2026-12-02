@@ -48,7 +48,7 @@ back to the default on startup.
 
 ## Data
 
-SQLite database and state live in `~/.local/share/com.simson.learner` on Linux.
+SQLite database and state live in `~/.local/share/com.benjaminjamesxyz.learner` on Linux.
 `LEARNER_DATA_DIR` overrides the whole dir; `LEARNER_DB_PATH` overrides the
 database path.
 
