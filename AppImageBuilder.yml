@@ -1,0 +1,30 @@
+version: 1
+AppDir:
+  path: ./AppDir
+  app_info:
+    id: com.benjaminjamesxyz.learner
+    name: learner
+    version: !ENV ${VERSION}
+    exec: usr/bin/learner
+    exec_args: $@
+    icon: share/icons/hicolor/256x256/apps/learner.png
+  apt:
+    arch: amd64
+    sources:
+      - sourceline: deb http://archive.ubuntu.com/ubuntu/ jammy main universe
+      - sourceline: deb http://security.ubuntu.com/ubuntu/ jammy-security main universe
+      - sourceline: deb http://archive.ubuntu.com/ubuntu/ jammy-updates main universe
+    include:
+      # direct runtime deps; appimage-builder shades the transitive tree
+      - libwebkit2gtk-4.1-0
+      - libayatana-appindicator3-1
+      - libxdo3
+      - libgtk-3-0
+  files:
+    include: []
+    exclude:
+      - usr/share/man
+      - usr/share/doc/*/README.*
+      - usr/share/doc/*/ changelog
+AppImage:
+  arch: x86_64

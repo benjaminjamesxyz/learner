@@ -49,3 +49,53 @@ jobs:
             ./install-linux.sh
             ```
           files: learner-${{ github.ref_name }}-x86_64-linux.tar.gz
+
+  appimage:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev python3-pip
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release
+        run: cargo build --release
+      - name: Assemble AppDir
+        run: |
+          mkdir -p AppDir/usr/bin AppDir/usr/share/applications
+          for s in 16 32 48 64 128 256; do
+            install -Dm644 assets/icon_${s}.png \
+              AppDir/usr/share/icons/hicolor/${s}x${s}/apps/learner.png
+          done
+          install -Dm644 assets/icon.png \
+            AppDir/usr/share/icons/hicolor/512x512/apps/learner.png
+          cat > AppDir/usr/share/applications/learner.desktop <<EOF
+          [Desktop Entry]
+          Type=Application
+          Version=1.0
+          Name=Learner
+          GenericName=Multi-domain learning app
+          Comment=Learn embedded systems, systems design and more: lessons, quizzes, flashcards, AI tutor
+          Exec=learner
+          Icon=learner
+          Terminal=false
+          Categories=Education;
+          Keywords=embedded;electronics;microcontroller;rust;learning;
+          StartupWMClass=Learner
+          EOF
+          install -m755 target/release/learner AppDir/usr/bin/learner
+      - name: Build AppImage
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          pip3 install --user appimage-builder
+          ~/.local/bin/appimage-builder --recipe AppImageBuilder.yml --skip-test
+          mv learner-*.AppImage learner-${GITHUB_REF_NAME}-x86_64.AppImage
+      - name: Attach AppImage to release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: learner-${{ github.ref_name }}-x86_64.AppImage

@@ -11,7 +11,19 @@ prompt, and AI-tutor persona.
 
 ## Install
 
-### From a release
+### From a release — AppImage (any distro)
+
+Download `learner-v*-x86_64.AppImage`, make it executable and run:
+
+```bash
+chmod +x learner-v*-x86_64.AppImage
+./learner-v*-x86_64.AppImage
+```
+
+Bundles WebKit/GTK runtime libraries (built on an Ubuntu 22.04 base); no
+installation needed.
+
+### From a release — tarball
 
 Download `learner-v*-x86_64-linux.tar.gz` from
 [Releases](../../releases), then:
