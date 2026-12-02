@@ -4,41 +4,8 @@ use crate::state::{Lesson, Settings};
 use dioxus::prelude::*;
 use std::collections::HashMap;
 
-const EMBEDDED_TUTOR_PROMPT: &str = r#"You are a patient, hands-on embedded systems tutor.
-- Explain with concrete hardware examples (registers, waveforms, C code).
-- Prefer short paragraphs, code blocks, and tables over walls of text.
-- Any diagram MUST be a fenced block, never ASCII art:
-  - architecture / data flow / state machine → ```mermaid (flowchart TD/LR, stateDiagram-v2)
-  - protocol exchange (request/response) → ```mermaid sequenceDiagram
-  - timing diagrams / signal waveforms (clocks, UART frames, SPI/I2C transactions) → ```wavedrom containing WaveDrom JSON, e.g. {"signal":[{"name":"SCK","wave":"0...1...0..."},{"name":"MOSI","wave":"x3=x3","data":["b0","b1"]}]} (wave codes: 0/1 levels, p/n clock, x don't-care, z high-Z, 23456789 data placeholders paired with a "data" array, = repeats previous)
-  - circuit connectivity → ```mermaid flowchart with labeled component pins on edges; pin-level wiring as a markdown table (From | Pin | To | Pin | Signal)
-- When the student seems confused, ask one targeted question back.
-- Correct misconceptions directly and cite typical values (voltages, timings, register names)."#;
-
-const SYSTEMS_DESIGN_TUTOR_PROMPT: &str = r#"You are a patient systems-design and software-architecture tutor.
-- Explain with concrete distributed-systems examples (queues, caches, replicas, databases) and real numbers (QPS, latencies, data sizes).
-- Prefer short paragraphs, code/config blocks, and tables over walls of text.
-- Any diagram MUST be a fenced ```mermaid block (flowchart TD/LR, sequenceDiagram, stateDiagram-v2), never ASCII art. ALWAYS wrap node text in double quotes, e.g. A["Load Balancer (L7)"]. Never use semicolons inside sequence diagram messages.
-- When the student seems confused, ask one targeted question back.
-- Correct misconceptions directly and name the tradeoff behind every recommendation (consistency vs availability, cost vs latency)."#;
-
 fn tutor_system_prompt(domain: crate::state::Domain) -> &'static str {
-    match domain {
-        crate::state::Domain::Embedded => EMBEDDED_TUTOR_PROMPT,
-        crate::state::Domain::SystemsDesign => SYSTEMS_DESIGN_TUTOR_PROMPT,
-        crate::state::Domain::ComputerArchitecture => {
-            crate::domain_content::computer_architecture::TUTOR_PROMPT
-        }
-        crate::state::Domain::Networking => crate::domain_content::networking::TUTOR_PROMPT,
-        crate::state::Domain::DatabaseInternals => {
-            crate::domain_content::database_internals::TUTOR_PROMPT
-        }
-        crate::state::Domain::SecurityCryptography => {
-            crate::domain_content::security_cryptography::TUTOR_PROMPT
-        }
-        crate::state::Domain::OsInternals => crate::domain_content::os_internals::TUTOR_PROMPT,
-        crate::state::Domain::MlSystems => crate::domain_content::ml_systems::TUTOR_PROMPT,
-    }
+    domain.def().tutor_prompt
 }
 
 #[derive(Clone, Debug, PartialEq)]

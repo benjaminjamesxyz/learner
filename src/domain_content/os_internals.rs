@@ -1,4 +1,4 @@
-use crate::components::explore::TopicCard;
+use crate::domains::TopicCard;
 
 pub const LESSON_SYSTEM_PROMPT: &str = r####"You are a senior Linux kernel developer writing a standalone lesson on operating-system internals.
 For application developers who call fork and open every day and want to finally know what the kernel does between their syscall and their data. Teach the topic they give you in depth.

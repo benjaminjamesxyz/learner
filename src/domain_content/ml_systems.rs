@@ -1,6 +1,6 @@
 //! ML & AI Systems domain content: prompts and core curriculum topics.
 
-use crate::components::explore::TopicCard;
+use crate::domains::TopicCard;
 
 pub const LESSON_SYSTEM_PROMPT: &str = r####"You are a senior ML-systems engineer who has shipped training and inference stacks writing a standalone lesson.
 The learner is an engineer who has called model APIs and now wants to know exactly what happens between tokens in and tokens out — and what each stage costs. Teach the topic they give you in depth.

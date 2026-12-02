@@ -3,128 +3,11 @@ use crate::prompts;
 use crate::state::{Domain, Lesson, LessonMeta};
 use dioxus::prelude::*;
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct TopicCard {
-    pub title: &'static str,
-    pub desc: &'static str,
-    pub prompt: &'static str,
-    pub keywords: &'static [&'static str],
-}
-
-pub const EMBEDDED_TOPICS: &[TopicCard] = &[
-    TopicCard {
-        title: "Memory-Mapped I/O",
-        desc: "Volatile pointers, peripheral registers, bit-banding & atomic access",
-        prompt: "Deep dive into memory-mapped I/O, volatile keyword in C, pointer casting to peripheral register structs, and bus fault hazards.",
-        keywords: &["memory-mapped", "mmio", "memory mapped"],
-    },
-    TopicCard {
-        title: "Interrupt Architecture & NVIC",
-        desc: "Prioritization, hardware register stacking, tail-chaining & latency",
-        prompt: "ARM Cortex-M interrupt latency: NVIC prioritization, vector table, hardware stack pushing, tail-chaining, late arrival, and ISR best practices.",
-        keywords: &["interrupt", "nvic", "latency", "tail-chaining"],
-    },
-    TopicCard {
-        title: "Direct Memory Access (DMA)",
-        desc: "Peripheral-to-memory streams, circular mode & cache coherency",
-        prompt: "How DMA controllers work: channels vs streams, memory-to-peripheral vs peripheral-to-memory, circular ring buffers, and cache coherency hazards.",
-        keywords: &["dma", "direct memory access"],
-    },
-    TopicCard {
-        title: "RTOS Mutex & Priority Inversion",
-        desc: "Priority inheritance protocols, binary semaphores & deadlocks",
-        prompt: "Real-time operating system priority inversion: Mars Pathfinder incident, priority inheritance mechanism, mutex vs semaphore rules.",
-        keywords: &["priority inversion", "mutex", "freertos", "rtos"],
-    },
-    TopicCard {
-        title: "UART vs I2C vs SPI Protocols",
-        desc: "Bus topologies, clocking, open-drain vs push-pull & throughput tradeoffs",
-        prompt: "Compare UART, I2C, and SPI serial protocols: clocking, push-pull vs open-drain, start/stop conditions, addressing, and practical hardware debugging.",
-        keywords: &["uart", "i2c", "spi"],
-    },
-    TopicCard {
-        title: "Hardware Timers & PWM Generation",
-        desc: "Prescalers, auto-reload counters, duty cycle & dead-time insertion",
-        prompt: "How hardware timers generate PWM: prescaler calculation, auto-reload registers (ARR), capture/compare channels (CCR), and motor dead-time insertion.",
-        keywords: &["pwm", "timer", "timers"],
-    },
-    TopicCard {
-        title: "ADC Sampling & Analog Inputs",
-        desc: "Successive approximation, sampling time, Nyquist & DMA acquisition",
-        prompt: "Reading analog signals with an ADC: SAR architecture, sample-and-hold capacitor timing, voltage references, Nyquist filtering, and continuous DMA conversion.",
-        keywords: &["adc", "analog"],
-    },
-    TopicCard {
-        title: "HardFault Debugging & Stack Unwinding",
-        desc: "HFSR/CFSR registers, extracting PC/LR from exception frame",
-        prompt: "Debugging Cortex-M HardFaults: examining HFSR, CFSR, MMAR, BFAR registers, extracting stacking frame from MSP/PSP, and root-causing null pointers/bus faults.",
-        keywords: &["hardfault", "fault", "stack unwinding"],
-    },
-];
-
-pub const SYSTEMS_DESIGN_TOPICS: &[TopicCard] = &[
-    TopicCard {
-        title: "Load Balancers & Consistent Hashing",
-        desc: "L4 vs L7, round-robin vs least-connections, hash rings & hot keys",
-        prompt: "Load balancing strategies: L4 vs L7 proxies, round-robin vs least-connections vs consistent hashing, health checks, session affinity, and hot-key mitigation.",
-        keywords: &["load balanc", "consistent hashing"],
-    },
-    TopicCard {
-        title: "Caching Strategies & Invalidation",
-        desc: "Read-through vs write-behind, TTLs, stampedes & eviction policies",
-        prompt: "Caching in distributed systems: cache-aside vs read-through vs write-through vs write-behind, TTL choice, thundering-herd prevention, LRU/LFU eviction, and cache invalidation pitfalls.",
-        keywords: &["caching", "cache"],
-    },
-    TopicCard {
-        title: "CAP Theorem & Consistency Models",
-        desc: "Strong vs eventual consistency, quorums & partition behavior",
-        prompt: "CAP and PACELC in practice: strong vs eventual consistency, quorum reads/writes, read-repair, hinted handoff, and what actually happens during a network partition.",
-        keywords: &["cap theorem", "consistency", "quorum"],
-    },
-    TopicCard {
-        title: "Message Queues & Event-Driven Architecture",
-        desc: "Kafka/partitioning, at-least-once delivery & idempotent consumers",
-        prompt: "Event-driven systems: message queues vs event streams (Kafka), partitioning and consumer groups, delivery guarantees (at-most/at-least/exactly-once), and idempotent consumer design.",
-        keywords: &["message queue", "kafka", "event-driven", "event driven"],
-    },
-    TopicCard {
-        title: "SQL vs NoSQL: Data Modeling Tradeoffs",
-        desc: "Relational vs document vs wide-column, denormalization & access patterns",
-        prompt: "Choosing a database: relational vs document vs wide-column vs key-value, modeling for access patterns, denormalization costs, transactions across shards, and when NoSQL actually wins.",
-        keywords: &["sql", "nosql", "database"],
-    },
-    TopicCard {
-        title: "Sharding & Data Partitioning",
-        desc: "Range vs hash partitioning, resharding, scatter-gather & skew",
-        prompt: "Sharding strategies: range vs hash vs directory partitioning, resharding and consistent hashing, hot partitions and data skew, scatter-gather queries, and cross-shard transactions.",
-        keywords: &["shard", "partition"],
-    },
-    TopicCard {
-        title: "Rate Limiting & Backpressure",
-        desc: "Token buckets, sliding windows, load shedding & graceful degradation",
-        prompt: "Rate limiting and backpressure: token bucket vs sliding window algorithms, distributed rate limiting with Redis, load shedding, circuit breakers, and graceful degradation under overload.",
-        keywords: &["rate limit", "backpressure", "circuit breaker"],
-    },
-    TopicCard {
-        title: "Idempotency & Exactly-Once Delivery",
-        desc: "Idempotency keys, dedup windows & outbox pattern",
-        prompt: "Idempotency in distributed systems: idempotency keys, exactly-once delivery myths, deduplication windows, transactional outbox pattern, and safe retries for payments and writes.",
-        keywords: &["idempoten", "exactly-once", "outbox"],
-    },
-];
+pub use crate::domains::TopicCard;
 
 /// Core starter curriculum for one domain.
 pub fn core_topics(domain: Domain) -> &'static [TopicCard] {
-    match domain {
-        Domain::Embedded => EMBEDDED_TOPICS,
-        Domain::SystemsDesign => SYSTEMS_DESIGN_TOPICS,
-        Domain::ComputerArchitecture => crate::domain_content::computer_architecture::TOPICS,
-        Domain::Networking => crate::domain_content::networking::TOPICS,
-        Domain::DatabaseInternals => crate::domain_content::database_internals::TOPICS,
-        Domain::SecurityCryptography => crate::domain_content::security_cryptography::TOPICS,
-        Domain::OsInternals => crate::domain_content::os_internals::TOPICS,
-        Domain::MlSystems => crate::domain_content::ml_systems::TOPICS,
-    }
+    domain.def().topics
 }
 
 pub fn find_existing_lesson<'a>(
@@ -457,10 +340,10 @@ mod tests {
         };
         let lessons = vec![meta];
 
-        let mmio_card = &EMBEDDED_TOPICS[0];
+        let mmio_card = &crate::domain_content::embedded::TOPICS[0];
         assert!(find_existing_lesson(mmio_card, &lessons).is_some());
 
-        let dma_card = &EMBEDDED_TOPICS[2];
+        let dma_card = &crate::domain_content::embedded::TOPICS[2];
         assert!(find_existing_lesson(dma_card, &lessons).is_none());
     }
 
@@ -475,7 +358,7 @@ mod tests {
             created_at: None,
             domain: Domain::Embedded,
         };
-        let nvic_card = &EMBEDDED_TOPICS[1]; // Interrupt Architecture & NVIC
+        let nvic_card = &crate::domain_content::embedded::TOPICS[1]; // Interrupt Architecture & NVIC
         assert!(find_existing_lesson(nvic_card, &[nvic_meta]).is_some());
 
         // Case-insensitive matching
@@ -487,14 +370,14 @@ mod tests {
             created_at: None,
             domain: Domain::Embedded,
         };
-        let timer_card = &EMBEDDED_TOPICS[5]; // Hardware Timers & PWM Generation
+        let timer_card = &crate::domain_content::embedded::TOPICS[5]; // Hardware Timers & PWM Generation
         assert!(find_existing_lesson(timer_card, &[timer_meta]).is_some());
     }
 
     #[test]
     fn test_compute_dynamic_explore_cards_empty_library() {
         let cards = compute_dynamic_explore_cards(&[], Domain::Embedded);
-        assert_eq!(cards.len(), EMBEDDED_TOPICS.len());
+        assert_eq!(cards.len(), crate::domain_content::embedded::TOPICS.len());
         for card in &cards {
             assert!(!card.is_new_recommendation);
             assert_eq!(card.badge, "Core topic");
@@ -504,7 +387,7 @@ mod tests {
     #[test]
     fn test_compute_dynamic_explore_cards_all_core_in_library() {
         // Populate all 8 core topics as existing lessons
-        let all_core: Vec<LessonMeta> = EMBEDDED_TOPICS
+        let all_core: Vec<LessonMeta> = crate::domain_content::embedded::TOPICS
             .iter()
             .enumerate()
             .map(|(i, t)| LessonMeta {

@@ -2,6 +2,7 @@ mod ai;
 mod components;
 mod db;
 mod domain_content;
+mod domains;
 mod export;
 mod lesson_parse;
 mod markdown;

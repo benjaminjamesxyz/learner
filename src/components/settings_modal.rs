@@ -136,7 +136,7 @@ pub fn SettingsModal(
         Ok(json_str) => {
             crate::export::download(
                 "application/json;charset=utf-8",
-                "embedded-systems-library.json",
+                "learner-library.json",
                 &json_str,
             );
             test_result.set(("✓ Library backup exported".to_string(), true));

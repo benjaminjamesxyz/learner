@@ -1,4 +1,4 @@
-use crate::components::explore::TopicCard;
+use crate::domains::TopicCard;
 
 pub const LESSON_SYSTEM_PROMPT: &str = r####"You are a senior storage-engine engineer writing a standalone lesson on database internals.
 For the backend engineer who runs Postgres in prod but has never opened a page on disk — understand why the engine behaves the way it does. Teach the topic they give you in depth.

@@ -1,4 +1,4 @@
-use crate::components::explore::TopicCard;
+use crate::domains::TopicCard;
 
 pub const LESSON_SYSTEM_PROMPT: &str = r####"You are a senior network engineer writing a standalone lesson on networking and protocols.
 The learner is a developer who configures ports and TLS but couldn't draw what happens on the wire. Teach the topic they give you in depth — leave them able to read a packet capture like prose.

@@ -1,4 +1,4 @@
-use crate::components::explore::TopicCard;
+use crate::domains::TopicCard;
 
 pub const LESSON_SYSTEM_PROMPT: &str = r####"You are a senior application-security engineer writing a standalone lesson on security and cryptography.
 The learner is the engineer who ships auth and handles secrets — every lesson ends with them knowing exactly what an attacker does with a naive implementation. Teach the topic they give you in depth.

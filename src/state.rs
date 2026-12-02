@@ -1,6 +1,4 @@
 use serde::{Deserialize, Serialize};
-use std::fs;
-use std::path::PathBuf;
 
 /// Learning domain. Everything user-facing (prompts, curriculum, lesson
 /// library) is scoped to one domain; the user picks one at first launch
@@ -30,47 +28,9 @@ impl Domain {
         Domain::OsInternals,
         Domain::MlSystems,
     ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Domain::Embedded => "embedded",
-            Domain::SystemsDesign => "systems-design",
-            Domain::ComputerArchitecture => "computer-architecture",
-            Domain::Networking => "networking",
-            Domain::DatabaseInternals => "database-internals",
-            Domain::SecurityCryptography => "security-cryptography",
-            Domain::OsInternals => "os-internals",
-            Domain::MlSystems => "ml-systems",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Domain::Embedded => "Embedded Systems",
-            Domain::SystemsDesign => "Systems Design & Architecture",
-            Domain::ComputerArchitecture => "Computer Architecture",
-            Domain::Networking => "Networking & Protocols",
-            Domain::DatabaseInternals => "Database Internals",
-            Domain::SecurityCryptography => "Security & Cryptography",
-            Domain::OsInternals => "OS Internals",
-            Domain::MlSystems => "ML & AI Systems",
-        }
-    }
-
-    pub fn from_str_opt(s: &str) -> Option<Domain> {
-        match s {
-            "embedded" => Some(Domain::Embedded),
-            "systems-design" => Some(Domain::SystemsDesign),
-            "computer-architecture" => Some(Domain::ComputerArchitecture),
-            "networking" => Some(Domain::Networking),
-            "database-internals" => Some(Domain::DatabaseInternals),
-            "security-cryptography" => Some(Domain::SecurityCryptography),
-            "os-internals" => Some(Domain::OsInternals),
-            "ml-systems" => Some(Domain::MlSystems),
-            _ => None,
-        }
-    }
 }
+use std::fs;
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

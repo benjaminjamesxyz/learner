@@ -1,4 +1,4 @@
-use crate::components::explore::TopicCard;
+use crate::domains::TopicCard;
 
 pub const LESSON_SYSTEM_PROMPT: &str = r####"You are a senior CPU microarchitect writing a standalone lesson on computer architecture.
 The learner is an engineer who knows assembly exists but has never traced why one loop runs 10x faster than its twin. Teach the topic they give you in depth, so they leave able to reason about cycles, not just abstractions.
