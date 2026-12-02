@@ -58,6 +58,12 @@ Available models are the Gemini 4 Hydrogen tiers (`gemini-4-hydrogen-low` defaul
 `medium`, `high`, `xhigh`) — exactly what `agy models` serves; retired ids fall
 back to the default on startup.
 
+### Alternative: Z.AI
+
+Pick **Z.AI** in the provider dropdown and paste a Z.AI API key; models follow
+the GLM line (`glm-5.3-flash` default). Everything else (lessons, quizzes,
+flashcards, tutor persona) works the same.
+
 ## Data
 
 SQLite database and state live in `~/.local/share/com.benjaminjamesxyz.learner` on Linux.

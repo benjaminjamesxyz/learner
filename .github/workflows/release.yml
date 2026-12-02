@@ -43,6 +43,13 @@ jobs:
           body: |
             Desktop build ${{ github.ref_name }} (Linux x86_64).
 
+            **AppImage** (any distro, no install):
+            ```
+            chmod +x learner-${{ github.ref_name }}-x86_64.AppImage
+            ./learner-${{ github.ref_name }}-x86_64.AppImage
+            ```
+
+            **Tarball** (install to `~/.local`):
             ```
             tar xzf learner-${{ github.ref_name }}-x86_64-linux.tar.gz
             cd dist/learner-${{ github.ref_name }}

@@ -3,6 +3,9 @@ name = "learner"
 version = "0.1.1"
 edition = "2021"
 default-run = "learner"
+description = "Multi-domain learning desktop app: AI-generated lessons, quizzes, flashcards and a tutor"
+repository = "https://github.com/benjaminjamesxyz/learner"
+license = "GPL-2.0"
 
 [dependencies]
 dioxus = { version = "0.7.10", features = ["desktop"] }
@@ -35,3 +38,7 @@ identifier = "io.github.benjaminjamesxyz.learner"
 icon = ["assets/icon_16.png", "assets/icon_32.png", "assets/icon_48.png", "assets/icon_64.png", "assets/icon_128.png", "assets/icon_256.png", "assets/icon.png"]
 category = "Education"
 short_description = "Learn embedded systems: lessons, diagrams, quizzes, flashcards, AI tutor"
+
+description = "Multi-domain learning desktop app: AI-generated lessons, quizzes, flashcards and a tutor"
+repository = "https://github.com/benjaminjamesxyz/learner"
+license = "GPL-2.0"
