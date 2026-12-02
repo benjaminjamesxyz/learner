@@ -94,7 +94,6 @@ jobs:
         run: |
           pip3 install --user appimage-builder 'packaging<22'  # >=22 drops LegacyVersion: breaks on '1.21.1ubuntu2'
           ~/.local/bin/appimage-builder --recipe AppImageBuilder.yml --skip-test
-          mv learner-*.AppImage learner-${GITHUB_REF_NAME}-x86_64.AppImage
       - name: Attach AppImage to release
         uses: softprops/action-gh-release@v2
         with:
