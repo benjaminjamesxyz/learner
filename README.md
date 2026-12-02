@@ -54,7 +54,6 @@ curl -O https://raw.githubusercontent.com/benjaminjamesxyz/learner/master/packag
 makepkg -si
 ```
 
-
 ### From source
 
 Prereqs: Rust toolchain, `webkit2gtk-4.1`, `libxdo`, `libayatana-appindicator3`,
@@ -72,6 +71,13 @@ Antigravity credential read-only from `~/.omp/agent/agent.db` (settings shows
 "Antigravity via omp — no login needed"). When omp renews its token, the app picks
 up the new one automatically. Otherwise, log in once in the app's settings modal
 (stored in the app data dir).
+
+The Google login uses OAuth client credentials that are **not in this repo**.
+Official release builds get them from GitHub Actions secrets. If you build from
+source, either rely on the omp path above, or put your own client in
+`~/.config/learner/oauth.env` (`LEARNER_OAUTH_CLIENT_ID`, …_CLIENT_SECRET;
+`install-linux.sh` loads it) — without them a build has no Google login and
+cannot refresh an expired borrowed token until omp renews it.
 
 ![AI settings — Antigravity via omp](docs/screenshots/06-settings.png)
 

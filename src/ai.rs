@@ -4,11 +4,31 @@ use crate::state::Settings;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-const CLIENT_ID: &str = "REDACTED_OAUTH_CLIENT_ID";
-const CLIENT_SECRET: &str = "REDACTED_OAUTH_CLIENT_SECRET";
-const ANTIGRAVITY_CLIENT_ID: &str =
-    "REDACTED_OAUTH_CLIENT_ID";
-const ANTIGRAVITY_CLIENT_SECRET: &str = "REDACTED_OAUTH_CLIENT_SECRET";
+/// OAuth client credentials for the Google login flow. Never committed: they
+/// are read from the build environment and an empty value disables Google
+/// login in that build. The release workflow injects them from Actions secrets;
+/// `install-linux.sh` sources `~/.config/learner/oauth.env` for local builds.
+const CLIENT_ID: &str = match option_env!("LEARNER_OAUTH_CLIENT_ID") {
+    Some(v) => v,
+    None => "",
+};
+const CLIENT_SECRET: &str = match option_env!("LEARNER_OAUTH_CLIENT_SECRET") {
+    Some(v) => v,
+    None => "",
+};
+const ANTIGRAVITY_CLIENT_ID: &str = match option_env!("LEARNER_ANTIGRAVITY_OAUTH_CLIENT_ID") {
+    Some(v) => v,
+    None => "",
+};
+const ANTIGRAVITY_CLIENT_SECRET: &str = match option_env!("LEARNER_ANTIGRAVITY_OAUTH_CLIENT_SECRET")
+{
+    Some(v) => v,
+    None => "",
+};
+
+const GOOGLE_LOGIN_UNAVAILABLE: &str = "Google login is not available in this build: it was \
+ built without OAuth client credentials. Log in through omp instead, or \
+ rebuild with LEARNER_OAUTH_CLIENT_ID / LEARNER_OAUTH_CLIENT_SECRET set.";
 const AUTHORIZE_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const USERINFO_URL: &str = "https://www.googleapis.com/oauth2/v1/userinfo?alt=json";
@@ -268,15 +288,22 @@ async fn token_request(params: &[(&str, &str)]) -> Result<(String, i64, Option<S
 }
 
 async fn refresh_access_token(creds: &mut Credentials) -> Result<(), String> {
-    let attempts: &[(&str, &str)] = &[
+    let attempts: [(&str, &str); 2] = [
         (CLIENT_ID, CLIENT_SECRET),
         (ANTIGRAVITY_CLIENT_ID, ANTIGRAVITY_CLIENT_SECRET),
     ];
+    let attempts: Vec<(&str, &str)> = attempts
+        .into_iter()
+        .filter(|(_, secret)| !secret.is_empty())
+        .collect();
+    if attempts.is_empty() {
+        return Err(GOOGLE_LOGIN_UNAVAILABLE.to_string());
+    }
     let mut last_err = String::new();
     for (cid, csec) in attempts {
         match token_request(&[
-            ("client_id", *cid),
-            ("client_secret", *csec),
+            ("client_id", cid),
+            ("client_secret", csec),
             ("refresh_token", &creds.refresh_token),
             ("grant_type", "refresh_token"),
         ])
@@ -402,6 +429,9 @@ fn extract_code(target: &str) -> Option<String> {
 }
 
 pub async fn antigravity_login(gcp_project: Option<String>) -> Result<serde_json::Value, String> {
+    if CLIENT_SECRET.is_empty() {
+        return Err(GOOGLE_LOGIN_UNAVAILABLE.to_string());
+    }
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind(CALLBACK_ADDR)
         .await

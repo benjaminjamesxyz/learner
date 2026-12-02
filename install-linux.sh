@@ -6,6 +6,11 @@ cd "$(dirname "$0")"
 BIN=target/release/learner
 NAME=learner
 
+# OAuth client credentials for the Google login flow are never committed;
+# keep them in this file (see README) to bake them into a local build.
+OAUTH_ENV="${HOME}/.config/learner/oauth.env"
+[ -f "$OAUTH_ENV" ] && set -a && . "$OAUTH_ENV" && set +a
+
 if [ ! -x "$BIN" ]; then
     echo "building release binary..."
     cargo build --release

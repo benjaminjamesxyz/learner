@@ -2,7 +2,7 @@
 # Multi-domain learning app (embedded systems, systems design) backed by SQLite and Antigravity/Z.AI AI tutors.
 name = "Learner"
 identifier = "com.benjaminjamesxyz.learner"
-version = "0.1.2"
+version = "0.1.3"
 
 [web.watcher]
 watch = ["assets"]

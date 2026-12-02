@@ -27,6 +27,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build release
+        env:
+          LEARNER_OAUTH_CLIENT_ID: ${{ secrets.LEARNER_OAUTH_CLIENT_ID }}
+          LEARNER_OAUTH_CLIENT_SECRET: ${{ secrets.LEARNER_OAUTH_CLIENT_SECRET }}
+          LEARNER_ANTIGRAVITY_OAUTH_CLIENT_ID: ${{ secrets.LEARNER_ANTIGRAVITY_OAUTH_CLIENT_ID }}
+          LEARNER_ANTIGRAVITY_OAUTH_CLIENT_SECRET: ${{ secrets.LEARNER_ANTIGRAVITY_OAUTH_CLIENT_SECRET }}
         run: cargo build --release
       - name: Package
         run: |
@@ -77,6 +82,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build release
+        env:
+          LEARNER_OAUTH_CLIENT_ID: ${{ secrets.LEARNER_OAUTH_CLIENT_ID }}
+          LEARNER_OAUTH_CLIENT_SECRET: ${{ secrets.LEARNER_OAUTH_CLIENT_SECRET }}
+          LEARNER_ANTIGRAVITY_OAUTH_CLIENT_ID: ${{ secrets.LEARNER_ANTIGRAVITY_OAUTH_CLIENT_ID }}
+          LEARNER_ANTIGRAVITY_OAUTH_CLIENT_SECRET: ${{ secrets.LEARNER_ANTIGRAVITY_OAUTH_CLIENT_SECRET }}
         run: cargo build --release
       - name: Assemble AppDir
         run: |
