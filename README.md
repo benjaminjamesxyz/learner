@@ -35,11 +35,16 @@ Prereqs: Rust toolchain, `webkit2gtk-4.1`, `libxdo`, `libayatana-appindicator3`,
 
 ## AI tutor setup — Antigravity (Google login)
 
-**If omp is installed and logged into `google-antigravity`, the app needs no
-setup**: it borrows omp's live Antigravity credential read-only from
-`~/.omp/agent/agent.db` (settings shows "Antigravity via omp — no login needed").
-When omp renews its token, the app picks up the new one automatically. Otherwise,
-log in once in the app's settings modal (stored in the app data dir).
+**If omp is installed and logged into Antigravity (provider `antigravity-cli`,
+formerly `google-antigravity`), the app needs no setup**: it borrows omp's live
+Antigravity credential read-only from `~/.omp/agent/agent.db` (settings shows
+"Antigravity via omp — no login needed"). When omp renews its token, the app picks
+up the new one automatically. Otherwise, log in once in the app's settings modal
+(stored in the app data dir).
+
+Available models are the Gemini 4 Hydrogen tiers (`gemini-4-hydrogen-low` default,
+`medium`, `high`, `xhigh`) — exactly what `agy models` serves; retired ids fall
+back to the default on startup.
 
 ## Data
 
