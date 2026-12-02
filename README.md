@@ -13,12 +13,12 @@ prompt, and AI-tutor persona.
 
 ### From a release
 
-Download `embedded-systems-learner-v*-x86_64-linux.tar.gz` from
+Download `learner-v*-x86_64-linux.tar.gz` from
 [Releases](../../releases), then:
 
 ```bash
-tar xzf embedded-systems-learner-v*-x86_64-linux.tar.gz
-cd dist/embedded-systems-learner-v*
+tar xzf learner-v*-x86_64-linux.tar.gz
+cd dist/learner-v*
 ./install-linux.sh
 ```
 

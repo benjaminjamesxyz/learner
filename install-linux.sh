@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-BIN=target/release/dioxus-app
-NAME=embedded-systems-learner
+BIN=target/release/learner
+NAME=learner
 
 if [ ! -x "$BIN" ]; then
     echo "building release binary..."
@@ -24,15 +24,15 @@ install -Dm644 /dev/stdin "$PREFIX/share/applications/${NAME}.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Embedded Systems Learner
-GenericName=Embedded Systems Tutor
+Name=Learner
+GenericName=Multi-domain learning app
 Comment=Learn embedded systems: lessons, diagrams, quizzes, flashcards, AI tutor
 Exec=env WEBKIT_DISABLE_DMABUF_RENDERER=1 $PREFIX/bin/$NAME
 Icon=$NAME
 Terminal=false
 Categories=Education;
 Keywords=embedded;electronics;microcontroller;rust;learning;
-StartupWMClass=Embedded Systems Learner
+StartupWMClass=Learner
 EOF
 
 command -v update-desktop-database >/dev/null && update-desktop-database "$PREFIX/share/applications" || true
