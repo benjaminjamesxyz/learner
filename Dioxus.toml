@@ -1,0 +1,11 @@
+[application]
+# Z.AI/Antigravity + SQLite-backed embedded systems learner.
+name = "Embedded Systems Learner"
+identifier = "com.simson.embeddedlearner"
+version = "0.1.0"
+
+[web.watcher]
+watch = ["assets"]
+
+[bundle]
+assets = ["assets/vendor/fonts/*", "assets/vendor/*.js", "assets/vendor/*.css", "assets/*.css", "assets/lessons.json"]
