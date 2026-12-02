@@ -7,7 +7,7 @@ AppDir:
     version: !ENV ${VERSION}
     exec: usr/bin/learner
     exec_args: $@
-    icon: share/icons/hicolor/256x256/apps/learner.png
+    icon: learner
   apt:
     arch: amd64
     sources:
