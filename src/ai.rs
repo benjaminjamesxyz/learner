@@ -46,6 +46,93 @@ pub const SUPPORTED_MODELS: &[&str] = &[
     "gemini-4-hydrogen-xhigh",
 ];
 
+/// How a provider is talked to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderKind {
+    /// Google Cloud Code Assist through the Antigravity OAuth flow.
+    Antigravity,
+    /// Any server speaking the OpenAI chat-completions API.
+    OpenAiCompat,
+}
+
+/// Everything that defines an AI provider.
+pub struct ProviderDef {
+    /// Stored in settings; never change it.
+    pub id: &'static str,
+    /// Text of the option in the provider dropdown.
+    pub label: &'static str,
+    pub kind: ProviderKind,
+    /// Fixed endpoint; empty means the user types a base URL.
+    pub default_base_url: &'static str,
+    pub url_placeholder: &'static str,
+    /// Closed model list; empty means the model is free text.
+    pub models: &'static [&'static str],
+    pub default_model: &'static str,
+    /// Empty means no API key field.
+    pub key_placeholder: &'static str,
+    pub key_hint: &'static str,
+    /// Hint paragraph: plain text, emphasised text, plain text.
+    pub hint: (&'static str, &'static str, &'static str),
+    /// Appended to tutor errors, telling the user what to check.
+    pub error_hint: &'static str,
+}
+
+/// The provider registry. Adding a provider is one entry here; the settings
+/// UI, request dispatch and model sanitisation all read from it.
+pub const PROVIDERS: &[ProviderDef] = &[
+    ProviderDef {
+        id: "antigravity",
+        label: "Google account — Cloud Code Assist (same auth as omp)",
+        kind: ProviderKind::Antigravity,
+        default_base_url: "",
+        url_placeholder: "",
+        models: SUPPORTED_MODELS,
+        default_model: crate::state::DEFAULT_ANTIGRAVITY_MODEL,
+        key_placeholder: "",
+        key_hint: "",
+        hint: ("", "", ""),
+        error_hint: "Check AI Settings — log in with your Google account.",
+    },
+    ProviderDef {
+        id: "openai",
+        label: "OpenAI-compatible endpoint",
+        kind: ProviderKind::OpenAiCompat,
+        default_base_url: "",
+        url_placeholder: "http://127.0.0.1:8317",
+        models: &[],
+        default_model: "gemini-4-hydrogen",
+        key_placeholder: "optional",
+        key_hint: "(often unused for local proxies)",
+        hint: (
+            "Point this at an ",
+            "OpenAI-compatible",
+            " endpoint. For a proxy-based Antigravity setup, run CLIProxyAPI and use its local URL here.",
+        ),
+        error_hint: "Check AI Settings — is your local proxy running?",
+    },
+    ProviderDef {
+        id: "zai",
+        label: "Z.AI — GLM Coding Plan",
+        kind: ProviderKind::OpenAiCompat,
+        default_base_url: ZAI_CODING_BASE_URL,
+        url_placeholder: "",
+        models: ZAI_CODING_MODELS,
+        default_model: DEFAULT_ZAI_MODEL,
+        key_placeholder: "required",
+        key_hint: "(required — from the Z.AI DevPack console)",
+        hint: (
+            "Uses the ",
+            "Z.AI GLM Coding Plan",
+            " subscription endpoint (OpenAI-compatible). Paste the API key from Z.AI DevPack → Personal Coding Plan → Plan Overview.",
+        ),
+        error_hint: "Check AI Settings — is your Z.AI API key valid?",
+    },
+];
+
+pub fn provider_def(id: &str) -> Option<&'static ProviderDef> {
+    PROVIDERS.iter().find(|p| p.id == id)
+}
+
 fn user_agent(model: &str) -> String {
     format!("{USER_AGENT_PREFIX}/{model} (linux; x64; terminal)")
 }
@@ -421,8 +508,10 @@ pub fn with_supported_models(mut s: Settings) -> Settings {
     if !SUPPORTED_MODELS.contains(&s.ag_model.as_str()) {
         s.ag_model = crate::state::DEFAULT_ANTIGRAVITY_MODEL.to_string();
     }
-    if s.provider == "zai" && !ZAI_CODING_MODELS.contains(&s.model.as_str()) {
-        s.model = DEFAULT_ZAI_MODEL.to_string();
+    if let Some(def) = provider_def(&s.provider) {
+        if !def.models.is_empty() && !def.models.contains(&s.model.as_str()) {
+            s.model = def.default_model.to_string();
+        }
     }
     s
 }
@@ -642,10 +731,11 @@ pub async fn complete(
     max_output_tokens: Option<i64>,
     timeout_secs: Option<u64>,
 ) -> Result<String, String> {
-    if s.provider == "antigravity" {
-        antigravity_chat(&s.ag_model, messages, max_output_tokens, timeout_secs, None).await
-    } else {
-        ai_chat(&s.base_url, &s.api_key, &s.model, messages).await
+    match provider_def(&s.provider).map(|p| p.kind) {
+        Some(ProviderKind::Antigravity) => {
+            antigravity_chat(&s.ag_model, messages, max_output_tokens, timeout_secs, None).await
+        }
+        _ => ai_chat(&s.base_url, &s.api_key, &s.model, messages).await,
     }
 }
 
@@ -877,6 +967,33 @@ pub fn extract_candidate_text(v: &serde_json::Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The registry is the single source of truth: ids unique, the default
+    /// settings provider present, closed model lists containing their default.
+    #[test]
+    fn provider_registry_is_consistent() {
+        let mut ids = std::collections::HashSet::new();
+        for p in PROVIDERS {
+            assert!(ids.insert(p.id), "duplicate provider id {}", p.id);
+            assert!(!p.label.trim().is_empty(), "{}: empty label", p.id);
+            if p.models.is_empty() {
+                assert!(
+                    !p.default_model.trim().is_empty(),
+                    "{}: no default model",
+                    p.id
+                );
+            } else {
+                assert!(
+                    p.models.contains(&p.default_model),
+                    "{}: default model {} not in its list",
+                    p.id,
+                    p.default_model
+                );
+            }
+        }
+        assert!(provider_def(&Settings::default().provider).is_some());
+        assert!(provider_def("no-such-provider").is_none());
+    }
 
     #[test]
     fn test_retired_models_fall_back_to_current_defaults() {

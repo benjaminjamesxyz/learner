@@ -127,6 +127,22 @@ cargo test            # unit tests (no network, no real library touched)
 CI runs `cargo fmt --check`, `cargo clippy -D warnings` and `cargo audit` on every
 push/PR.
 
+### Extending
+
+Both axes are registries — one entry per item, nothing else to touch:
+
+- **Learning domain** — add `src/domain_content/<name>.rs` exposing
+  `LESSON_SYSTEM_PROMPT`, `SUGGEST_SYSTEM_PROMPT`, `TUTOR_PROMPT` and `TOPICS`,
+  then add one variant to `Domain` in `src/state.rs` (and `Domain::ALL`) and one
+  entry in `src/domains.rs`. A test fails if an entry is incomplete or its
+  persistence key drifts from its serde name.
+- **AI provider** — add one `ProviderDef` to `PROVIDERS` in `src/ai.rs`. The
+  settings panel, request dispatch, model sanitisation and error hints all
+  follow from it. OpenAI-compatible servers need only an id, endpoint, model
+  list and texts; a new protocol needs a `ProviderKind` variant and one arm in
+  `complete()`.
+
+
 ### Cutting a release
 
 1. Bump `version` in `Cargo.toml` and `Dioxus.toml`.

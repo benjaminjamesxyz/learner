@@ -108,11 +108,9 @@ fn send_chat_message(
                     });
             }
             Err(e) => {
-                let hint = if s.provider == "antigravity" {
-                    "Check AI Settings — log in with your Google account."
-                } else {
-                    "Check AI Settings — is your local proxy running?"
-                };
+                let hint = crate::ai::provider_def(&s.provider)
+                    .map(|d| d.error_hint)
+                    .unwrap_or("Check AI Settings — is your local proxy running?");
                 let err_content = format!("**Error:** {}\n\n{}", e, hint);
                 let html = render_markdown(&err_content);
                 chats

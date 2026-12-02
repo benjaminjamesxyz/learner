@@ -79,7 +79,9 @@ pub fn SettingsModal(
                 role: "user".to_string(),
                 content: "Reply with the single word: ok".to_string(),
             }];
-            let res = if prov == "antigravity" {
+            let res = if crate::ai::provider_def(&prov).map(|d| d.kind)
+                == Some(crate::ai::ProviderKind::Antigravity)
+            {
                 crate::ai::antigravity_chat(&ag_m, &msg, Some(50), Some(15), None).await
             } else {
                 crate::ai::ai_chat(&base_u, &key, &oai_m, &msg).await
@@ -155,8 +157,8 @@ pub fn SettingsModal(
         test_result.set(("✓ Progress reset to 0".to_string(), true));
     };
 
-    let is_antigravity = *provider.read() == "antigravity";
-    let is_zai = *provider.read() == "zai";
+    let prov_def = crate::ai::provider_def(&provider.read());
+    let is_antigravity = prov_def.map(|d| d.kind) == Some(crate::ai::ProviderKind::Antigravity);
     let (test_text, test_pass) = test_result.read().clone();
 
     rsx! {
@@ -206,33 +208,26 @@ pub fn SettingsModal(
                         value: "{provider.read()}",
                         onchange: move |e| {
                             let v = e.value();
-                            if v == "zai" {
-                                base_url.set(crate::ai::ZAI_CODING_BASE_URL.to_string());
-                                if model.read().trim().is_empty()
-                                    || model.read().as_str() == "gemini-3-flash"
-                                {
-                                    model.set(crate::ai::DEFAULT_ZAI_MODEL.to_string());
+                            if let Some(def) = crate::ai::provider_def(&v) {
+                                if !def.default_base_url.is_empty() {
+                                    base_url.set(def.default_base_url.to_string());
                                 }
-                            } else if v == "openai"
-                                && (model.read().trim().is_empty()
-                                    || model.read().as_str() == "gemini-3-flash")
-                            {
-                                // gemini-3-flash is retired; migrate stored defaults.
-                                model.set("gemini-4-hydrogen".to_string());
+                                let unset = {
+                                    let m = model.read();
+                                    m.trim().is_empty() || m.as_str() == "gemini-3-flash"
+                                };
+                                if unset {
+                                    // gemini-3-flash is retired; migrate stored defaults.
+                                    model.set(def.default_model.to_string());
+                                }
                             }
                             provider.set(v);
                         },
-                        option {
-                            value: "antigravity",
-                            "Google account — Cloud Code Assist (same auth as omp)"
-                        }
-                        option {
-                            value: "openai",
-                            "OpenAI-compatible endpoint"
-                        }
-                        option {
-                            value: "zai",
-                            "Z.AI — GLM Coding Plan"
+                        for p in crate::ai::PROVIDERS {
+                            option {
+                                value: "{p.id}",
+                                "{p.label}"
+                            }
                         }
                     }
                 }
@@ -324,78 +319,62 @@ pub fn SettingsModal(
                             }
                         }
                     }
-                } else if is_zai {
+                } else if let Some(def) = prov_def {
                     div {
-                        id: "zai-panel",
+                        id: "{def.id}-panel",
                         p {
                             class: "hint",
-                            "Uses the "
-                            strong { "Z.AI GLM Coding Plan" }
-                            " subscription endpoint (OpenAI-compatible). Paste the API key from Z.AI DevPack → Personal Coding Plan → Plan Overview."
+                            "{def.hint.0}"
+                            strong { "{def.hint.1}" }
+                            "{def.hint.2}"
                         }
-                        label {
-                            "API key "
-                            span { class: "hint-inline", "(required — from the Z.AI DevPack console)" }
-                            input {
-                                id: "set-key",
-                                r#type: "password",
-                                placeholder: "required",
-                                value: "{api_key.read()}",
-                                oninput: move |e| api_key.set(e.value()),
+                        if def.default_base_url.is_empty() {
+                            label {
+                                "Base URL"
+                                input {
+                                    id: "set-url",
+                                    r#type: "text",
+                                    placeholder: "{def.url_placeholder}",
+                                    value: "{base_url.read()}",
+                                    oninput: move |e| base_url.set(e.value()),
+                                }
+                            }
+                        }
+                        if !def.key_placeholder.is_empty() {
+                            label {
+                                "API key "
+                                span { class: "hint-inline", "{def.key_hint}" }
+                                input {
+                                    id: "set-key",
+                                    r#type: "password",
+                                    placeholder: "{def.key_placeholder}",
+                                    value: "{api_key.read()}",
+                                    oninput: move |e| api_key.set(e.value()),
+                                }
                             }
                         }
                         label {
                             "Model"
-                            select {
-                                id: "set-model",
-                                value: "{model.read()}",
-                                onchange: move |e| model.set(e.value()),
-                                for m in crate::ai::ZAI_CODING_MODELS {
-                                    option { value: "{m}", "{m}" }
+                            if def.models.is_empty() {
+                                input {
+                                    id: "set-model",
+                                    r#type: "text",
+                                    placeholder: "{def.default_model}",
+                                    value: "{model.read()}",
+                                    oninput: move |e| model.set(e.value()),
                                 }
-                                if !crate::ai::ZAI_CODING_MODELS.contains(&model.read().as_str()) {
-                                    option { value: "{model.read()}", "{model.read()}" }
+                            } else {
+                                select {
+                                    id: "set-model",
+                                    value: "{model.read()}",
+                                    onchange: move |e| model.set(e.value()),
+                                    for m in def.models {
+                                        option { value: "{m}", "{m}" }
+                                    }
+                                    if !def.models.contains(&model.read().as_str()) {
+                                        option { value: "{model.read()}", "{model.read()}" }
+                                    }
                                 }
-                            }
-                        }
-                    }
-                } else {
-                    div {
-                        id: "openai-panel",
-                        p {
-                            class: "hint",
-                            "Point this at an "
-                            strong { "OpenAI-compatible" }
-                            " endpoint. For a proxy-based Antigravity setup, run CLIProxyAPI and use its local URL here."
-                        }                        label {
-                            "Base URL"
-                            input {
-                                id: "set-url",
-                                r#type: "text",
-                                placeholder: "http://127.0.0.1:8317",
-                                value: "{base_url.read()}",
-                                oninput: move |e| base_url.set(e.value()),
-                            }
-                        }
-                        label {
-                            "API key "
-                            span { class: "hint-inline", "(often unused for local proxies)" }
-                            input {
-                                id: "set-key",
-                                r#type: "password",
-                                placeholder: "optional",
-                                value: "{api_key.read()}",
-                                oninput: move |e| api_key.set(e.value()),
-                            }
-                        }
-                        label {
-                            "Model"
-                            input {
-                                id: "set-model",
-                                r#type: "text",
-                                placeholder: "gemini-4-hydrogen",
-                                value: "{model.read()}",
-                                oninput: move |e| model.set(e.value()),
                             }
                         }
                     }
