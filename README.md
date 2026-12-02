@@ -1,13 +1,21 @@
 # Learner (desktop)
 
-A Dioxus 0.7 desktop app (Linux) that teaches embedded systems fundamentals: lessons
-(from GPIO and interrupts to RTOS and low-power design) with quizzes, flashcards,
-progress tracking, and an AI tutor that sees the current lesson.
+A Dioxus 0.7 desktop app (Linux) that teaches systems topics through AI-generated
+lessons: diagrams, quizzes, flashcards, progress tracking, and an AI tutor that
+sees the current lesson.
 
-Two learning domains ship behind one UI: on first launch you pick
-**Embedded Systems** or **Systems Design & Architecture** (switchable from the
-sidebar). Each domain keeps its own lesson library, core curriculum, generation
-prompt, and AI-tutor persona.
+![Domain picker](docs/screenshots/01-domain-picker.png)
+
+Eight learning domains ship behind one UI: **Embedded Systems**, **Systems Design
+& Architecture**, **Computer Architecture**, **Networking & Protocols**,
+**Database Internals**, **Security & Cryptography**, **OS Internals**, and
+**ML & AI Systems** (switchable from the sidebar). Each domain keeps its own
+lesson library, core curriculum, generation prompt, and AI-tutor persona.
+
+| | |
+|---|---|
+| ![Library](docs/screenshots/02-library.png) | ![Lesson with diagram](docs/screenshots/03-lesson.png) |
+| ![Flashcards](docs/screenshots/04-flashcards.png) | ![AI tutor](docs/screenshots/05-tutor.png) |
 
 ## Install
 
@@ -53,6 +61,8 @@ Antigravity credential read-only from `~/.omp/agent/agent.db` (settings shows
 "Antigravity via omp — no login needed"). When omp renews its token, the app picks
 up the new one automatically. Otherwise, log in once in the app's settings modal
 (stored in the app data dir).
+
+![AI settings — Antigravity via omp](docs/screenshots/06-settings.png)
 
 Available models are the Gemini 4 Hydrogen tiers (`gemini-4-hydrogen-low` default,
 `medium`, `high`, `xhigh`) — exactly what `agy models` serves; retired ids fall
