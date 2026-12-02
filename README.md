@@ -142,7 +142,6 @@ Both axes are registries — one entry per item, nothing else to touch:
   list and texts; a new protocol needs a `ProviderKind` variant and one arm in
   `complete()`.
 
-
 ### Cutting a release
 
 1. Bump `version` in `Cargo.toml` and `Dioxus.toml`.
