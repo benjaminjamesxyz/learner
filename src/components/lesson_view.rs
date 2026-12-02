@@ -1,7 +1,7 @@
-use dioxus::prelude::*;
 use crate::components::quiz::QuizComponent;
 use crate::markdown::{render_markdown, strip_leading_h1};
 use crate::state::Lesson;
+use dioxus::prelude::*;
 
 #[component]
 pub fn LessonView(
@@ -15,12 +15,9 @@ pub fn LessonView(
     on_delete: EventHandler<()>,
     on_export_markdown: EventHandler<()>,
     on_export_anki: EventHandler<()>,
-    #[props(default)]
-    on_flashcards: Option<EventHandler<()>>,
-    #[props(default)]
-    on_select_topic: Option<EventHandler<String>>,
-    #[props(default)]
-    on_home: Option<EventHandler<()>>,
+    #[props(default)] on_flashcards: Option<EventHandler<()>>,
+    #[props(default)] on_select_topic: Option<EventHandler<String>>,
+    #[props(default)] on_home: Option<EventHandler<()>>,
 ) -> Element {
     // The wrapper starts out hidden (`enhancing`, see styles.css) so the raw markdown never
     // paints; the effect below removes the class once diagrams and highlighting are done.
@@ -86,7 +83,11 @@ pub fn LessonView(
         });
     }));
 
-    let complete_btn_text = if is_completed { "✓ Completed" } else { "Mark complete" };
+    let complete_btn_text = if is_completed {
+        "✓ Completed"
+    } else {
+        "Mark complete"
+    };
     let mut complete_btn_class = String::from("ghost");
     if is_completed {
         complete_btn_class.push_str(" done");

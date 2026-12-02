@@ -95,7 +95,9 @@ fn spawn_one(ctx: &TeachCtx, topic: String, clears_generating: bool) {
         ..
     } = *ctx;
 
-    pending_lessons.write().push(display_topic(&topic).to_string());
+    pending_lessons
+        .write()
+        .push(display_topic(&topic).to_string());
     spawn(async move {
         let res = generate_and_save(&s, &topic).await;
         if clears_generating {
@@ -201,7 +203,9 @@ pub fn do_generate_all(ctx: &TeachCtx, topics: &[String]) {
         spawn(async move {
             // Queued lessons wait here for a free slot; the sidebar row appears once work starts.
             let _permit = permits.acquire().await;
-            pending_lessons.write().push(display_topic(&topic).to_string());
+            pending_lessons
+                .write()
+                .push(display_topic(&topic).to_string());
             match generate_and_save(&s, &topic).await {
                 Ok((_, meta)) => lessons.write().push(meta),
                 Err(err) => {

@@ -1,9 +1,9 @@
-#[path = "../state.rs"]
-#[allow(dead_code)]
-mod state;
 #[path = "../lesson_parse.rs"]
 #[allow(dead_code)]
 mod lesson_parse;
+#[path = "../state.rs"]
+#[allow(dead_code)]
+mod state;
 
 use std::time::Instant;
 
@@ -20,7 +20,9 @@ fn main() {
         ($name:expr, $code:expr) => {
             total_tests += 1;
             print!("TEST {:02}: {:<54} ... ", total_tests, $name);
-            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<String, String> { $code }));
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                || -> Result<String, String> { $code },
+            ));
             match res {
                 Ok(Ok(info)) => {
                     passed_tests += 1;
@@ -67,9 +69,11 @@ fn main() {
             "Key registers:\\n- DMA_CPAR: Peripheral address\\n- DMA_CMAR: Memory address\\n- DMA_CNDTR: Transfer count"
         );
         match lesson_parse::parse_lesson_response(raw, "DMA") {
-            Ok(lesson) => {
-                Ok(format!("Rescued via fallback! Title: \"{}\", body len: {}", lesson.title, lesson.body.len()))
-            }
+            Ok(lesson) => Ok(format!(
+                "Rescued via fallback! Title: \"{}\", body len: {}",
+                lesson.title,
+                lesson.body.len()
+            )),
             Err(e) => Err(format!("Failed to rescue truncated body: {}", e)),
         }
     });
@@ -84,9 +88,12 @@ fn main() {
     { "q": "What register sets period?", "options": ["ARR"
 "###;
         match lesson_parse::parse_lesson_response(raw, "Timers") {
-            Ok(lesson) => {
-                Ok(format!("Rescued! Title: \"{}\", quiz count: {}, body len: {}", lesson.title, lesson.quiz.len(), lesson.body.len()))
-            }
+            Ok(lesson) => Ok(format!(
+                "Rescued! Title: \"{}\", quiz count: {}, body len: {}",
+                lesson.title,
+                lesson.quiz.len(),
+                lesson.body.len()
+            )),
             Err(e) => Err(format!("Failed to rescue truncated quiz stream: {}", e)),
         }
     });
@@ -94,7 +101,11 @@ fn main() {
     run_test!("Stream ending mid-string escape", {
         let raw = "{\"title\": \"SPI\", \"summary\": \"Bus\", \"body\": \"# SPI\\n\\nTransferring data with \\\\";
         match lesson_parse::parse_lesson_response(raw, "SPI") {
-            Ok(l) => Ok(format!("Rescued trailing backslash stream: \"{}\" (body len {})", l.title, l.body.len())),
+            Ok(l) => Ok(format!(
+                "Rescued trailing backslash stream: \"{}\" (body len {})",
+                l.title,
+                l.body.len()
+            )),
             Err(e) => Ok(format!("Rejected or failed gracefully: {}", e)),
         }
     });
@@ -116,12 +127,22 @@ fn main() {
         match lesson_parse::parse_lesson_response(raw, "UART") {
             Ok(lesson) => {
                 if lesson.body.contains("printf") {
-                    Ok(format!("Successfully parsed C code with quotes! Title: \"{}\", quiz: {}", lesson.title, lesson.quiz.len()))
+                    Ok(format!(
+                        "Successfully parsed C code with quotes! Title: \"{}\", quiz: {}",
+                        lesson.title,
+                        lesson.quiz.len()
+                    ))
                 } else {
-                    Err(format!("Body corrupted or lost C quotes. Body preview: {}", &lesson.body[..lesson.body.len().min(100)]))
+                    Err(format!(
+                        "Body corrupted or lost C quotes. Body preview: {}",
+                        &lesson.body[..lesson.body.len().min(100)]
+                    ))
                 }
             }
-            Err(e) => Err(format!("Failed to parse JSON containing unescaped C printf quotes: {}", e)),
+            Err(e) => Err(format!(
+                "Failed to parse JSON containing unescaped C printf quotes: {}",
+                e
+            )),
         }
     });
 
@@ -137,7 +158,10 @@ fn main() {
         match lesson_parse::parse_lesson_response(raw, "Headers") {
             Ok(lesson) => {
                 if lesson.body.contains("#include \"stm32f4xx.h\"") {
-                    Ok(format!("Parsed header includes with quotes! Body len: {}", lesson.body.len()))
+                    Ok(format!(
+                        "Parsed header includes with quotes! Body len: {}",
+                        lesson.body.len()
+                    ))
                 } else {
                     Err("Parsed, but #include quotes were stripped or damaged".into())
                 }
@@ -154,9 +178,11 @@ fn main() {
   "quiz": []
 }"###;
         match lesson_parse::parse_lesson_response(raw, "Barriers") {
-            Ok(lesson) => {
-                Ok(format!("Parsed inline assembly with quotes: title \"{}\", body len {}", lesson.title, lesson.body.len()))
-            }
+            Ok(lesson) => Ok(format!(
+                "Parsed inline assembly with quotes: title \"{}\", body len {}",
+                lesson.title,
+                lesson.body.len()
+            )),
             Err(e) => Err(format!("Failed to parse inline asm quotes: {}", e)),
         }
     });
@@ -169,9 +195,11 @@ fn main() {
   "quiz": []
 }"###;
         match lesson_parse::parse_lesson_response(raw, "BitBanging") {
-            Ok(lesson) => {
-                Ok(format!("Parsed unescaped prose quotes: title \"{}\", body len {}", lesson.title, lesson.body.len()))
-            }
+            Ok(lesson) => Ok(format!(
+                "Parsed unescaped prose quotes: title \"{}\", body len {}",
+                lesson.title,
+                lesson.body.len()
+            )),
             Err(e) => Err(format!("Failed to parse unescaped prose quotes: {}", e)),
         }
     });
@@ -192,8 +220,15 @@ fn main() {
 }"###;
         match lesson_parse::parse_lesson_response(raw, "IoT") {
             Ok(lesson) => {
-                if lesson.title.contains("🚀") && lesson.body.contains("🌡️") && lesson.body.contains("你好") {
-                    Ok(format!("Full UTF-8 preserved! Title: \"{}\", quiz: {}", lesson.title, lesson.quiz.len()))
+                if lesson.title.contains("🚀")
+                    && lesson.body.contains("🌡️")
+                    && lesson.body.contains("你好")
+                {
+                    Ok(format!(
+                        "Full UTF-8 preserved! Title: \"{}\", quiz: {}",
+                        lesson.title,
+                        lesson.quiz.len()
+                    ))
                 } else {
                     Err("Parsed, but UTF-8 chars were corrupted".into())
                 }
@@ -212,9 +247,10 @@ fn main() {
   ]
 }"###;
         match lesson_parse::parse_lesson_response(raw, "Strings") {
-            Ok(lesson) => {
-                Ok(format!("Parsed C snippet containing '\\0'! Body len: {}", lesson.body.len()))
-            }
+            Ok(lesson) => Ok(format!(
+                "Parsed C snippet containing '\\0'! Body len: {}",
+                lesson.body.len()
+            )),
             Err(e) => Err(format!("Serde / Sanitize choked on '\\0': {}", e)),
         }
     });
@@ -227,9 +263,10 @@ fn main() {
   "quiz": []
 }"###;
         match lesson_parse::parse_lesson_response(raw, "AT") {
-            Ok(lesson) => {
-                Ok(format!("Parsed '\\r\\n' escapes successfully: body len {}", lesson.body.len()))
-            }
+            Ok(lesson) => Ok(format!(
+                "Parsed '\\r\\n' escapes successfully: body len {}",
+                lesson.body.len()
+            )),
             Err(e) => Err(format!("Failed on '\\r\\n': {}", e)),
         }
     });
@@ -237,9 +274,10 @@ fn main() {
     run_test!("Invalid JSON escape sequences (\\x1B, \\a, \\f)", {
         let raw = "{\n  \"title\": \"VT100 Escape Codes\",\n  \"summary\": \"Serial terminal color sequences\",\n  \"body\": \"# ANSI Colors\\n\\nRed text escape code: \\x1B[31mRed\\x1B[0m\\nBell character: \\a\\nForm feed: \\f\",\n  \"quiz\": []\n}";
         match lesson_parse::parse_lesson_response(raw, "VT100") {
-            Ok(lesson) => {
-                Ok(format!("Handled invalid escapes gracefully: title \"{}\"", lesson.title))
-            }
+            Ok(lesson) => Ok(format!(
+                "Handled invalid escapes gracefully: title \"{}\"",
+                lesson.title
+            )),
             Err(e) => Err(format!("Choked on raw control/escape sequences: {}", e)),
         }
     });
@@ -257,7 +295,10 @@ fn main() {
   "quiz": []
 }"###;
         match lesson_parse::parse_lesson_response(raw, "Empty") {
-            Ok(l) => Err(format!("Parsed empty body without error! Got lesson with body len {}", l.body.len())),
+            Ok(l) => Err(format!(
+                "Parsed empty body without error! Got lesson with body len {}",
+                l.body.len()
+            )),
             Err(e) => Ok(format!("Correctly rejected empty body: {}", e)),
         }
     });
@@ -270,7 +311,10 @@ fn main() {
   "quiz": []
 }"###;
         match lesson_parse::parse_lesson_response(raw, "Blank") {
-            Ok(l) => Err(format!("Parsed whitespace body without error! Got body len {}", l.body.len())),
+            Ok(l) => Err(format!(
+                "Parsed whitespace body without error! Got body len {}",
+                l.body.len()
+            )),
             Err(e) => Ok(format!("Correctly rejected whitespace body: {}", e)),
         }
     });
@@ -284,7 +328,10 @@ fn main() {
         match lesson_parse::parse_lesson_response(raw, "Reference") {
             Ok(lesson) => {
                 if lesson.quiz.is_empty() {
-                    Ok(format!("Succeeded with empty quiz list (0 questions)! Title: \"{}\"", lesson.title))
+                    Ok(format!(
+                        "Succeeded with empty quiz list (0 questions)! Title: \"{}\"",
+                        lesson.title
+                    ))
                 } else {
                     Err("Expected 0 quiz questions".into())
                 }
@@ -309,7 +356,10 @@ fn main() {
                 if lesson.quiz.len() == 1 {
                     Ok(format!("Correctly filtered out 2 malformed questions, retained 1 valid question: \"{}\"", lesson.quiz[0].q))
                 } else {
-                    Err(format!("Expected 1 valid question, but got {}", lesson.quiz.len()))
+                    Err(format!(
+                        "Expected 1 valid question, but got {}",
+                        lesson.quiz.len()
+                    ))
                 }
             }
             Err(e) => Err(format!("Failed on quiz with malformed questions: {}", e)),
@@ -335,9 +385,16 @@ fn main() {
                 if lesson.quiz.len() == 1 {
                     let q = &lesson.quiz[0];
                     if q.options.len() == 4 {
-                        Ok(format!("Correctly preserved 4 options with embedded commas! Opt 0: \"{}\"", q.options[0]))
+                        Ok(format!(
+                            "Correctly preserved 4 options with embedded commas! Opt 0: \"{}\"",
+                            q.options[0]
+                        ))
                     } else {
-                        Err(format!("Corrupted options array! Expected 4 options, got {}: {:?}", q.options.len(), q.options))
+                        Err(format!(
+                            "Corrupted options array! Expected 4 options, got {}: {:?}",
+                            q.options.len(),
+                            q.options
+                        ))
                     }
                 } else {
                     Err("Failed to parse quiz".into())
@@ -383,7 +440,10 @@ fn main() {
         let mut giant_text = String::with_capacity(70_000);
         giant_text.push_str("# Giant Embedded Architecture Specification\n\n");
         for section in 1..=120 {
-            giant_text.push_str(&format!("## Section {}: Memory Map and Register Offsets\n\n", section));
+            giant_text.push_str(&format!(
+                "## Section {}: Memory Map and Register Offsets\n\n",
+                section
+            ));
             giant_text.push_str("The peripheral register block controls configuration, status, interrupt masks, and FIFO queues.\n");
             giant_text.push_str("| Offset | Register | Description | Reset |\n|---|---|---|---|\n");
             giant_text.push_str("| 0x00 | CR1 | Control Register 1 | 0x00000000 |\n");
@@ -407,14 +467,12 @@ fn main() {
         let elapsed = t0.elapsed();
 
         match res {
-            Ok(lesson) => {
-                Ok(format!(
-                    "Parsed {} chars in {:.2?} (processed {} chars body)",
-                    char_count,
-                    elapsed,
-                    lesson.body.len()
-                ))
-            }
+            Ok(lesson) => Ok(format!(
+                "Parsed {} chars in {:.2?} (processed {} chars body)",
+                char_count,
+                elapsed,
+                lesson.body.len()
+            )),
             Err(e) => Err(format!("Failed to parse giant payload: {}", e)),
         }
     });
@@ -423,7 +481,10 @@ fn main() {
         let mut huge = String::with_capacity(120_000);
         huge.push_str("[\n");
         for i in 0..2500 {
-            huge.push_str(&format!("  {{\"id\": {}, \"name\": \"item_{}\", \"active\": true,}},\n", i, i));
+            huge.push_str(&format!(
+                "  {{\"id\": {}, \"name\": \"item_{}\", \"active\": true,}},\n",
+                i, i
+            ));
         }
         huge.push_str("]\n");
 
@@ -439,34 +500,35 @@ fn main() {
         ))
     });
 
-    run_test!("Tier 3 Fallback on broken 60,000 character stream with unescaped C code", {
-        let mut giant_broken = String::with_capacity(70_000);
-        giant_broken.push_str("{\n  \"title\": \"Giant Broken C Stream\",\n  \"summary\": \"Giant test\",\n  \"body\": \"# Heading\\n\\n");
-        for i in 0..300 {
-            giant_broken.push_str(&format!(
-                "printf(\"Debug print iteration %d\\n\", {});\n",
-                i
-            ));
-        }
-        giant_broken.push_str("\",\n  \"quiz\": [\n    {\n      \"q\": \"Did fallback succeed?\",\n      \"options\": [\"Yes\", \"No\", \"Maybe\", \"Partial\"],\n      \"answer\": 0,\n      \"explain\": \"Fallback worked.\"\n    }\n  ]\n}");
+    run_test!(
+        "Tier 3 Fallback on broken 60,000 character stream with unescaped C code",
+        {
+            let mut giant_broken = String::with_capacity(70_000);
+            giant_broken.push_str("{\n  \"title\": \"Giant Broken C Stream\",\n  \"summary\": \"Giant test\",\n  \"body\": \"# Heading\\n\\n");
+            for i in 0..300 {
+                giant_broken.push_str(&format!(
+                    "printf(\"Debug print iteration %d\\n\", {});\n",
+                    i
+                ));
+            }
+            giant_broken.push_str("\",\n  \"quiz\": [\n    {\n      \"q\": \"Did fallback succeed?\",\n      \"options\": [\"Yes\", \"No\", \"Maybe\", \"Partial\"],\n      \"answer\": 0,\n      \"explain\": \"Fallback worked.\"\n    }\n  ]\n}");
 
-        let t0 = Instant::now();
-        let res = lesson_parse::parse_lesson_response(&giant_broken, "GiantBroken");
-        let elapsed = t0.elapsed();
+            let t0 = Instant::now();
+            let res = lesson_parse::parse_lesson_response(&giant_broken, "GiantBroken");
+            let elapsed = t0.elapsed();
 
-        match res {
-            Ok(lesson) => {
-                Ok(format!(
+            match res {
+                Ok(lesson) => Ok(format!(
                     "Rescued broken giant payload in {:.2?}! Title: \"{}\", quiz: {}, body len: {}",
                     elapsed,
                     lesson.title,
                     lesson.quiz.len(),
                     lesson.body.len()
-                ))
+                )),
+                Err(e) => Err(format!("Failed to rescue broken giant payload: {}", e)),
             }
-            Err(e) => Err(format!("Failed to rescue broken giant payload: {}", e)),
         }
-    });
+    );
 
     // =========================================================================
     // SECTION 6: Edge Cases & Vulnerabilities Discovery
@@ -479,13 +541,18 @@ fn main() {
         let res = lesson_parse::parse_lesson_response(raw, "Structs");
         let elapsed = t0.elapsed();
         match res {
-            Ok(l) => Ok(format!("Parsed despite trailing closing brace in epilogue! ({:.2?}) Title: \"{}\"", elapsed, l.title)),
+            Ok(l) => Ok(format!(
+                "Parsed despite trailing closing brace in epilogue! ({:.2?}) Title: \"{}\"",
+                elapsed, l.title
+            )),
             Err(e) => Err(format!("Trailing '}}' broke extraction: {}", e)),
         }
     });
 
-    run_test!("'quiz' keyword inside markdown body trips fallback boundary finder", {
-        let raw = r###"{
+    run_test!(
+        "'quiz' keyword inside markdown body trips fallback boundary finder",
+        {
+            let raw = r###"{
   "title": "Quiz Master",
   "summary": "Testing keyword collisions",
   "body": "# Topic with Quiz Inside\n\n```c\nprintf("Here is a sample quiz question in C code");\n```\n\nAlways review before answering the \"quiz\" section.",
@@ -493,21 +560,31 @@ fn main() {
     { "q": "Real question?", "options": ["A", "B", "C", "D"], "answer": 0, "explain": "Real explanation" }
   ]
 }"###;
-        match lesson_parse::parse_lesson_response(raw, "QuizTrip") {
-            Ok(l) => {
-                if l.quiz.len() == 1 {
-                    Ok(format!("Parsed correctly! Quiz count: {}, body len: {}", l.quiz.len(), l.body.len()))
-                } else {
-                    Err(format!("Quiz count mismatch: expected 1, got {}", l.quiz.len()))
+            match lesson_parse::parse_lesson_response(raw, "QuizTrip") {
+                Ok(l) => {
+                    if l.quiz.len() == 1 {
+                        Ok(format!(
+                            "Parsed correctly! Quiz count: {}, body len: {}",
+                            l.quiz.len(),
+                            l.body.len()
+                        ))
+                    } else {
+                        Err(format!(
+                            "Quiz count mismatch: expected 1, got {}",
+                            l.quiz.len()
+                        ))
+                    }
                 }
+                Err(e) => Err(format!("Keyword collision failed: {}", e)),
             }
-            Err(e) => Err(format!("Keyword collision failed: {}", e)),
         }
-    });
+    );
 
-    run_test!("Vulnerability: Tier 3 Fallback comma split on quiz options", {
-        // Here we force Tier 3 by putting broken unescaped C syntax in the body
-        let raw = r###"{
+    run_test!(
+        "Vulnerability: Tier 3 Fallback comma split on quiz options",
+        {
+            // Here we force Tier 3 by putting broken unescaped C syntax in the body
+            let raw = r###"{
   "title": "Broken Body Forcing Fallback",
   "summary": "Fallback trigger",
   "body": "# Broken C Code\n\n```c\nint x = "broken unescaped string";\n```",
@@ -520,51 +597,76 @@ fn main() {
     }
   ]
 }"###;
-        match lesson_parse::parse_lesson_response(raw, "Tier3Bug") {
-            Ok(l) => {
-                let opts = &l.quiz[0].options;
-                if opts.len() == 4 {
-                    Ok(format!("Correctly preserved 4 options without splitting commas: {:?}", opts))
-                } else {
-                    Err(format!("BUG DETECTED: Tier 3 fallback split options on internal commas! Expected 4 options, got {}: {:?}", opts.len(), opts))
+            match lesson_parse::parse_lesson_response(raw, "Tier3Bug") {
+                Ok(l) => {
+                    let opts = &l.quiz[0].options;
+                    if opts.len() == 4 {
+                        Ok(format!(
+                            "Correctly preserved 4 options without splitting commas: {:?}",
+                            opts
+                        ))
+                    } else {
+                        Err(format!("BUG DETECTED: Tier 3 fallback split options on internal commas! Expected 4 options, got {}: {:?}", opts.len(), opts))
+                    }
                 }
+                Err(e) => Err(format!("Parse failed completely: {}", e)),
             }
-            Err(e) => Err(format!("Parse failed completely: {}", e)),
         }
-    });
+    );
 
-    run_test!("Vulnerability: Unescaped ASCII control character U+0001 to U+001F", {
-        // AI occasionally emits ASCII Bell (0x07) or Form Feed (0x0C) or backspace (0x08)
-        let raw = format!(
+    run_test!(
+        "Vulnerability: Unescaped ASCII control character U+0001 to U+001F",
+        {
+            // AI occasionally emits ASCII Bell (0x07) or Form Feed (0x0C) or backspace (0x08)
+            let raw = format!(
             "{{\"title\": \"Control Characters\", \"summary\": \"Testing\", \"body\": \"# Heading\\n\\nControl char here: {} and continues.\", \"quiz\": []}}",
             '\x07'
         );
-        match lesson_parse::parse_lesson_response(&raw, "CtrlChar") {
-            Ok(l) => Ok(format!("Sanitizer handled control char! Title: \"{}\"", l.title)),
-            Err(e) => Err(format!("Serde / Sanitizer failed on ASCII control character: {}", e)),
+            match lesson_parse::parse_lesson_response(&raw, "CtrlChar") {
+                Ok(l) => Ok(format!(
+                    "Sanitizer handled control char! Title: \"{}\"",
+                    l.title
+                )),
+                Err(e) => Err(format!(
+                    "Serde / Sanitizer failed on ASCII control character: {}",
+                    e
+                )),
+            }
         }
-    });
+    );
 
-    run_test!("Edge Case: Short lesson body (< 50 chars) with syntax error", {
-        let raw = "{\n  \"title\": \"Quick Note\",\n  \"summary\": \"Short\",\n  \"body\": \"# Note\\n\\nUse \"volatile\" keyword.\",\n  \"quiz\": []\n}";
-        match lesson_parse::parse_lesson_response(raw, "Short") {
-            Ok(l) => Ok(format!("Parsed short body with quotes: \"{}\"", l.body)),
-            Err(e) => Err(format!("VULNERABILITY: Tier 3 rejects bodies < 50 chars with syntax error: {}", e)),
+    run_test!(
+        "Edge Case: Short lesson body (< 50 chars) with syntax error",
+        {
+            let raw = "{\n  \"title\": \"Quick Note\",\n  \"summary\": \"Short\",\n  \"body\": \"# Note\\n\\nUse \"volatile\" keyword.\",\n  \"quiz\": []\n}";
+            match lesson_parse::parse_lesson_response(raw, "Short") {
+                Ok(l) => Ok(format!("Parsed short body with quotes: \"{}\"", l.body)),
+                Err(e) => Err(format!(
+                    "VULNERABILITY: Tier 3 rejects bodies < 50 chars with syntax error: {}",
+                    e
+                )),
+            }
         }
-    });
+    );
 
-    run_test!("Vulnerability: clean_trailing_commas mutates string literals", {
-        let raw = r###"{"title": "C Syntax", "summary": "Arrays", "body": "# Enum Syntax\n\nCode: enum State { S_INIT, S_RUN, };", "quiz": []}"###;
-        let cleaned = lesson_parse::clean_trailing_commas_pub(raw);
-        if cleaned.contains("S_RUN, };") {
-            Ok("clean_trailing_commas correctly preserved comma inside string literal".into())
-        } else {
-            Err(format!("BUG DETECTED: clean_trailing_commas stripped comma inside string literal: '{}'", cleaned))
+    run_test!(
+        "Vulnerability: clean_trailing_commas mutates string literals",
+        {
+            let raw = r###"{"title": "C Syntax", "summary": "Arrays", "body": "# Enum Syntax\n\nCode: enum State { S_INIT, S_RUN, };", "quiz": []}"###;
+            let cleaned = lesson_parse::clean_trailing_commas_pub(raw);
+            if cleaned.contains("S_RUN, };") {
+                Ok("clean_trailing_commas correctly preserved comma inside string literal".into())
+            } else {
+                Err(format!("BUG DETECTED: clean_trailing_commas stripped comma inside string literal: '{}'", cleaned))
+            }
         }
-    });
+    );
 
     println!("\n============================================================");
-    println!("  SUMMARY: Total: {} | Passed: {} | Failed: {}", total_tests, passed_tests, failed_tests);
+    println!(
+        "  SUMMARY: Total: {} | Passed: {} | Failed: {}",
+        total_tests, passed_tests, failed_tests
+    );
     println!("============================================================");
 
     // We do not exit with error code if edge case vulnerabilities were detected,

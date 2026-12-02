@@ -21,11 +21,16 @@ pub fn open_connection_at(path: &std::path::Path) -> Result<Connection, String> 
     }
     let conn = Connection::open(path).map_err(|e| format!("failed to open sqlite db: {e}"))?;
     // Enable Write-Ahead Logging (WAL) for concurrent read performance and fast disk writes
-    conn.pragma_update(None, "journal_mode", "WAL").map_err(|e| e.to_string())?;
-    conn.pragma_update(None, "synchronous", "NORMAL").map_err(|e| e.to_string())?;
-    conn.pragma_update(None, "cache_size", -8192i32).map_err(|e| e.to_string())?; // 8MB page cache
-    conn.pragma_update(None, "mmap_size", 268435456i64).map_err(|e| e.to_string())?; // 256MB mmap
-    conn.busy_timeout(std::time::Duration::from_millis(1000)).map_err(|e| e.to_string())?;
+    conn.pragma_update(None, "journal_mode", "WAL")
+        .map_err(|e| e.to_string())?;
+    conn.pragma_update(None, "synchronous", "NORMAL")
+        .map_err(|e| e.to_string())?;
+    conn.pragma_update(None, "cache_size", -8192i32)
+        .map_err(|e| e.to_string())?; // 8MB page cache
+    conn.pragma_update(None, "mmap_size", 268435456i64)
+        .map_err(|e| e.to_string())?; // 256MB mmap
+    conn.busy_timeout(std::time::Duration::from_millis(1000))
+        .map_err(|e| e.to_string())?;
     Ok(conn)
 }
 
@@ -48,7 +53,8 @@ pub fn init_schema_only(conn: &Connection) -> Result<(), String> {
             domain TEXT NOT NULL DEFAULT 'embedded'
         );
         "#,
-    ).map_err(|e| format!("failed to init schema: {e}"))?;
+    )
+    .map_err(|e| format!("failed to init schema: {e}"))?;
     // Migration for databases created before domains existed. Best-effort:
     // "duplicate column name" on already-migrated DBs is ignored.
     let _ = conn.execute(
@@ -83,8 +89,9 @@ pub fn init_schema_only(conn: &Connection) -> Result<(), String> {
             last_rating INTEGER
         );
         CREATE INDEX IF NOT EXISTS idx_card_progress_due ON card_progress (due_at);
-        "#
-    ).map_err(|e| format!("failed to init schema: {e}"))
+        "#,
+    )
+    .map_err(|e| format!("failed to init schema: {e}"))
 }
 
 pub fn init_db_conn(conn: &Connection) -> Result<(), String> {
@@ -126,7 +133,10 @@ fn migrate_or_seed(conn: &Connection) -> Result<(), String> {
                         insert_lesson_tx(&tx, l)?;
                     }
                     for cid in &stored.completed {
-                        let _ = tx.execute("INSERT OR IGNORE INTO progress (lesson_id) VALUES (?)", params![cid]);
+                        let _ = tx.execute(
+                            "INSERT OR IGNORE INTO progress (lesson_id) VALUES (?)",
+                            params![cid],
+                        );
                     }
                     save_settings_tx(&tx, &stored.settings)?;
                     if let Some(id) = &stored.current_id {
@@ -153,7 +163,11 @@ fn migrate_or_seed(conn: &Connection) -> Result<(), String> {
 
 fn insert_lesson_tx(tx: &Connection, l: &Lesson) -> Result<(), String> {
     let quiz_json = serde_json::to_string(&l.quiz).unwrap_or_default();
-    let related_json = l.related.as_ref().map(|r| serde_json::to_string(r).unwrap_or_default()).unwrap_or_default();
+    let related_json = l
+        .related
+        .as_ref()
+        .map(|r| serde_json::to_string(r).unwrap_or_default())
+        .unwrap_or_default();
     tx.prepare_cached(
         "INSERT OR REPLACE INTO lessons (id, title, summary, body, quiz_json, related_json, from_topic, created_at, domain) \
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
@@ -191,16 +205,18 @@ fn lesson_domain(col: Option<String>) -> crate::state::Domain {
 pub fn get_lesson_metas_conn(conn: &Connection) -> Result<Vec<LessonMeta>, String> {
     let mut stmt = conn.prepare_cached("SELECT id, title, summary, from_topic, created_at, domain FROM lessons ORDER BY created_at ASC")
         .map_err(|e| e.to_string())?;
-    let rows = stmt.query_map([], |row| {
-        Ok(LessonMeta {
-            id: row.get(0)?,
-            title: row.get(1)?,
-            summary: row.get(2)?,
-            from_topic: row.get(3)?,
-            created_at: row.get(4)?,
-            domain: lesson_domain(row.get(5).ok()),
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(LessonMeta {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                summary: row.get(2)?,
+                from_topic: row.get(3)?,
+                created_at: row.get(4)?,
+                domain: lesson_domain(row.get(5).ok()),
+            })
         })
-    }).map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?;
 
     let mut out = Vec::new();
     for meta in rows.flatten() {
@@ -229,26 +245,24 @@ pub fn get_lesson_conn(conn: &Connection, id: &str) -> Option<Lesson> {
         Ok(s) => s,
         Err(_) => return None,
     };
-    stmt.query_row(
-        params![id],
-        |row| {
-            let q_str: String = row.get(4).unwrap_or_default();
-            let r_str: String = row.get(5).unwrap_or_default();
-            let quiz: Vec<Question> = serde_json::from_str(&q_str).unwrap_or_default();
-            let related: Option<Vec<serde_json::Value>> = serde_json::from_str(&r_str).ok();
-            Ok(Lesson {
-                id: row.get(0)?,
-                title: row.get(1)?,
-                summary: row.get(2)?,
-                body: row.get(3)?,
-                quiz,
-                related,
-                from_topic: row.get(6)?,
-                created_at: row.get(7)?,
-                domain: lesson_domain(row.get(8).ok()),
-            })
-        }
-    ).ok()
+    stmt.query_row(params![id], |row| {
+        let q_str: String = row.get(4).unwrap_or_default();
+        let r_str: String = row.get(5).unwrap_or_default();
+        let quiz: Vec<Question> = serde_json::from_str(&q_str).unwrap_or_default();
+        let related: Option<Vec<serde_json::Value>> = serde_json::from_str(&r_str).ok();
+        Ok(Lesson {
+            id: row.get(0)?,
+            title: row.get(1)?,
+            summary: row.get(2)?,
+            body: row.get(3)?,
+            quiz,
+            related,
+            from_topic: row.get(6)?,
+            created_at: row.get(7)?,
+            domain: lesson_domain(row.get(8).ok()),
+        })
+    })
+    .ok()
 }
 
 pub fn get_lesson(id: &str) -> Option<Lesson> {
@@ -257,10 +271,17 @@ pub fn get_lesson(id: &str) -> Option<Lesson> {
 }
 
 pub fn delete_lesson_conn(conn: &Connection, id: &str) -> Result<(), String> {
-    conn.execute("DELETE FROM lessons WHERE id = ?", params![id]).map_err(|e| e.to_string())?;
-    conn.execute("DELETE FROM progress WHERE lesson_id = ?", params![id]).map_err(|e| e.to_string())?;
-    conn.execute("DELETE FROM card_progress WHERE lesson_id = ?", params![id]).map_err(|e| e.to_string())?;
-    conn.execute("DELETE FROM app_state WHERE key = 'current_id' AND value = ?", params![id]).map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM lessons WHERE id = ?", params![id])
+        .map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM progress WHERE lesson_id = ?", params![id])
+        .map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM card_progress WHERE lesson_id = ?", params![id])
+        .map_err(|e| e.to_string())?;
+    conn.execute(
+        "DELETE FROM app_state WHERE key = 'current_id' AND value = ?",
+        params![id],
+    )
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -269,22 +290,36 @@ pub fn delete_lesson(id: &str) -> Result<(), String> {
     delete_lesson_conn(&conn, id)
 }
 
-pub fn delete_all_lessons_conn(conn: &Connection, domain: crate::state::Domain) -> Result<(), String> {
+pub fn delete_all_lessons_conn(
+    conn: &Connection,
+    domain: crate::state::Domain,
+) -> Result<(), String> {
     // Scoped to one learning domain: the other library survives.
-    conn.execute("DELETE FROM card_progress WHERE lesson_id IN (SELECT id FROM lessons WHERE domain = ?)", params![domain.as_str()]).map_err(|e| e.to_string())?;
-    conn.execute("DELETE FROM lessons WHERE domain = ?", params![domain.as_str()]).map_err(|e| e.to_string())?;
+    conn.execute(
+        "DELETE FROM card_progress WHERE lesson_id IN (SELECT id FROM lessons WHERE domain = ?)",
+        params![domain.as_str()],
+    )
+    .map_err(|e| e.to_string())?;
+    conn.execute(
+        "DELETE FROM lessons WHERE domain = ?",
+        params![domain.as_str()],
+    )
+    .map_err(|e| e.to_string())?;
     conn.execute(
         "DELETE FROM progress WHERE lesson_id NOT IN (SELECT id FROM lessons)",
         [],
-    ).map_err(|e| e.to_string())?;
+    )
+    .map_err(|e| e.to_string())?;
     conn.execute(
         "DELETE FROM app_state WHERE key = 'current_id' AND value NOT IN (SELECT id FROM lessons)",
         [],
-    ).map_err(|e| e.to_string())?;
+    )
+    .map_err(|e| e.to_string())?;
     conn.execute(
         "INSERT OR REPLACE INTO app_state (key, value) VALUES ('seeded', '1')",
         [],
-    ).map_err(|e| e.to_string())?;
+    )
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -321,20 +356,38 @@ pub fn get_completed() -> Vec<String> {
 pub fn toggle_completed_conn(conn: &Connection, id: &str) -> Result<bool, String> {
     // BEGIN IMMEDIATE acquires the write lock before the read, preventing a
     // two-connection race where both read "not completed" and both insert.
-    conn.execute_batch("BEGIN IMMEDIATE").map_err(|e| e.to_string())?;
+    conn.execute_batch("BEGIN IMMEDIATE")
+        .map_err(|e| e.to_string())?;
     let result = (|| -> Result<bool, String> {
-        let exists: i64 = conn.query_row("SELECT COUNT(*) FROM progress WHERE lesson_id = ?", params![id], |r| r.get(0)).unwrap_or(0);
+        let exists: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM progress WHERE lesson_id = ?",
+                params![id],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
         if exists > 0 {
-            conn.execute("DELETE FROM progress WHERE lesson_id = ?", params![id]).map_err(|e| e.to_string())?;
+            conn.execute("DELETE FROM progress WHERE lesson_id = ?", params![id])
+                .map_err(|e| e.to_string())?;
             Ok(false)
         } else {
-            conn.execute("INSERT OR IGNORE INTO progress (lesson_id) VALUES (?)", params![id]).map_err(|e| e.to_string())?;
+            conn.execute(
+                "INSERT OR IGNORE INTO progress (lesson_id) VALUES (?)",
+                params![id],
+            )
+            .map_err(|e| e.to_string())?;
             Ok(true)
         }
     })();
     match result {
-        Ok(v) => { conn.execute_batch("COMMIT").map_err(|e| e.to_string())?; Ok(v) }
-        Err(e) => { let _ = conn.execute_batch("ROLLBACK"); Err(e) }
+        Ok(v) => {
+            conn.execute_batch("COMMIT").map_err(|e| e.to_string())?;
+            Ok(v)
+        }
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(e)
+        }
     }
 }
 
@@ -344,7 +397,8 @@ pub fn toggle_completed(id: &str) -> Result<bool, String> {
 }
 
 pub fn clear_progress_conn(conn: &Connection) -> Result<(), String> {
-    conn.execute("DELETE FROM progress", []).map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM progress", [])
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -355,23 +409,36 @@ pub fn clear_progress() -> Result<(), String> {
 
 pub fn get_current_id() -> Option<String> {
     let conn = open_connection().ok()?;
-    conn.query_row("SELECT value FROM app_state WHERE key = 'current_id'", [], |r| r.get(0)).ok()
+    conn.query_row(
+        "SELECT value FROM app_state WHERE key = 'current_id'",
+        [],
+        |r| r.get(0),
+    )
+    .ok()
 }
 
 pub fn set_current_id(id: Option<&str>) -> Result<(), String> {
     let conn = open_connection()?;
     if let Some(id_str) = id {
-        conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES ('current_id', ?)", params![id_str]).map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT OR REPLACE INTO app_state (key, value) VALUES ('current_id', ?)",
+            params![id_str],
+        )
+        .map_err(|e| e.to_string())?;
     } else {
-        conn.execute("DELETE FROM app_state WHERE key = 'current_id'", []).map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM app_state WHERE key = 'current_id'", [])
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
 fn save_settings_tx(tx: &Connection, s: &Settings) -> Result<(), String> {
     let json = serde_json::to_string(s).map_err(|e| e.to_string())?;
-    tx.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('global', ?)", params![json])
-        .map_err(|e| e.to_string())?;
+    tx.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES ('global', ?)",
+        params![json],
+    )
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -384,7 +451,8 @@ pub fn get_settings_conn(conn: &Connection) -> Settings {
     conn.query_row("SELECT value FROM settings WHERE key = 'global'", [], |r| {
         let v: String = r.get(0)?;
         Ok(serde_json::from_str(&v).unwrap_or_default())
-    }).unwrap_or_default()
+    })
+    .unwrap_or_default()
 }
 
 pub fn get_settings() -> Settings {
@@ -398,23 +466,25 @@ pub fn get_settings() -> Settings {
 pub fn export_all_json_conn(conn: &Connection) -> Result<String, String> {
     let mut stmt = conn.prepare("SELECT id, title, summary, body, quiz_json, related_json, from_topic, created_at, domain FROM lessons ORDER BY created_at ASC")
         .map_err(|e| e.to_string())?;
-    let rows = stmt.query_map([], |row| {
-        let q_str: String = row.get(4).unwrap_or_default();
-        let r_str: String = row.get(5).unwrap_or_default();
-        let quiz: Vec<Question> = serde_json::from_str(&q_str).unwrap_or_default();
-        let related: Option<Vec<serde_json::Value>> = serde_json::from_str(&r_str).ok();
-        Ok(Lesson {
-            id: row.get(0)?,
-            title: row.get(1)?,
-            summary: row.get(2)?,
-            body: row.get(3)?,
-            quiz,
-            related,
-            from_topic: row.get(6)?,
-            created_at: row.get(7)?,
-            domain: lesson_domain(row.get(8).ok()),
+    let rows = stmt
+        .query_map([], |row| {
+            let q_str: String = row.get(4).unwrap_or_default();
+            let r_str: String = row.get(5).unwrap_or_default();
+            let quiz: Vec<Question> = serde_json::from_str(&q_str).unwrap_or_default();
+            let related: Option<Vec<serde_json::Value>> = serde_json::from_str(&r_str).ok();
+            Ok(Lesson {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                summary: row.get(2)?,
+                body: row.get(3)?,
+                quiz,
+                related,
+                from_topic: row.get(6)?,
+                created_at: row.get(7)?,
+                domain: lesson_domain(row.get(8).ok()),
+            })
         })
-    }).map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?;
 
     let mut lessons = Vec::new();
     for l in rows.flatten() {
@@ -436,8 +506,8 @@ pub fn import_lessons_json(json: &str) -> Result<usize, String> {
 }
 
 pub fn import_lessons_json_conn(conn: &Connection, json: &str) -> Result<usize, String> {
-    let lessons: Vec<Lesson> = serde_json::from_str(json)
-        .map_err(|e| format!("not a valid library backup: {e}"))?;
+    let lessons: Vec<Lesson> =
+        serde_json::from_str(json).map_err(|e| format!("not a valid library backup: {e}"))?;
     if lessons.is_empty() {
         return Err("backup contains no lessons".to_string());
     }
@@ -529,13 +599,22 @@ mod tests {
     fn test_sqlite_wal_mode_and_concurrency() {
         let temp_dir = std::env::temp_dir().join(format!(
             "embedded_learner_wal_{}",
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         let db_file = temp_dir.join("concurrency.db");
 
         let conn = open_connection_at(&db_file).expect("should open connection in WAL mode");
-        let journal_mode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
-        assert_eq!(journal_mode.to_lowercase(), "wal", "journal_mode should be WAL");
+        let journal_mode: String = conn
+            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(
+            journal_mode.to_lowercase(),
+            "wal",
+            "journal_mode should be WAL"
+        );
 
         init_schema_only(&conn).expect("schema init");
         drop(conn);
@@ -602,9 +681,17 @@ mod tests {
         // Verification
         let verify_conn = open_connection_at(&db_file).expect("verify conn");
         let metas = get_lesson_metas_conn(&verify_conn).expect("verify metas");
-        assert_eq!(metas.len(), num_writers * lessons_per_writer, "all written lessons must exist");
+        assert_eq!(
+            metas.len(),
+            num_writers * lessons_per_writer,
+            "all written lessons must exist"
+        );
         let completed = get_completed_conn(&verify_conn);
-        assert_eq!(completed.len(), num_writers * 13, "completed count must match alternating toggles");
+        assert_eq!(
+            completed.len(),
+            num_writers * 13,
+            "completed count must match alternating toggles"
+        );
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
@@ -613,7 +700,10 @@ mod tests {
     fn test_special_characters_and_sql_injection() {
         let temp_dir = std::env::temp_dir().join(format!(
             "embedded_learner_spec_{}",
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         let db_file = temp_dir.join("spec_chars.db");
 
@@ -671,8 +761,10 @@ mod tests {
                 created_at: Some(1700000000),
             };
 
-            save_lesson_conn(&conn, &lesson).expect("saving lesson with special characters must succeed");
-            let retrieved = get_lesson_conn(&conn, id).expect("retrieving lesson by exact special-character ID must succeed");
+            save_lesson_conn(&conn, &lesson)
+                .expect("saving lesson with special characters must succeed");
+            let retrieved = get_lesson_conn(&conn, id)
+                .expect("retrieving lesson by exact special-character ID must succeed");
             assert_eq!(&retrieved.id, id);
             assert_eq!(&retrieved.title, title);
             assert_eq!(&retrieved.summary, summary);
@@ -703,15 +795,24 @@ mod tests {
             created_at: Some(1700000001),
         };
         save_lesson_conn(&conn, &huge_lesson).expect("huge payload save");
-        let fetched_huge = get_lesson_conn(&conn, "huge_payload_lesson").expect("huge payload fetch");
+        let fetched_huge =
+            get_lesson_conn(&conn, "huge_payload_lesson").expect("huge payload fetch");
         assert_eq!(fetched_huge.body.len(), huge_body.len());
 
         // Verify table integrity: table was NOT dropped by injection payloads
-        let count: i64 = conn.query_row("SELECT COUNT(*) FROM lessons", [], |r| r.get(0)).unwrap();
-        assert_eq!(count, (test_cases.len() + 1) as i64, "table structure must remain fully intact");
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM lessons", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(
+            count,
+            (test_cases.len() + 1) as i64,
+            "table structure must remain fully intact"
+        );
 
         // Test search query edge cases with wildcards (%, _, [, ])
-        let mut stmt = conn.prepare("SELECT COUNT(*) FROM lessons WHERE title LIKE ? ESCAPE '\\'").unwrap();
+        let mut stmt = conn
+            .prepare("SELECT COUNT(*) FROM lessons WHERE title LIKE ? ESCAPE '\\'")
+            .unwrap();
         let wildcards = vec!["%", "_", "%%", "%_%", "\\", "'; DROP TABLE lessons; --"];
         for pat in wildcards {
             let res: Result<i64, _> = stmt.query_row(params![format!("%{}%", pat)], |r| r.get(0));
@@ -725,7 +826,10 @@ mod tests {
     fn test_benchmark_500_lessons_and_metadata_query() {
         let temp_dir = std::env::temp_dir().join(format!(
             "embedded_learner_bench_{}",
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         let db_file = temp_dir.join("benchmark.db");
 
@@ -784,7 +888,11 @@ mod tests {
         let metas = get_lesson_metas_conn(&conn).expect("get_lesson_metas_conn");
         let meta_duration = start_meta.elapsed();
         let meta_ms = meta_duration.as_secs_f64() * 1000.0;
-        assert_eq!(metas.len(), total_lessons, "all 500 lesson metas must be retrieved");
+        assert_eq!(
+            metas.len(),
+            total_lessons,
+            "all 500 lesson metas must be retrieved"
+        );
 
         // Benchmark C: Point-lookup 100 random lessons
         let start_lookups = std::time::Instant::now();
@@ -823,8 +931,14 @@ mod tests {
              - 100 Random Point-Lookups: {:.2} ms ({:.3} ms/lookup)\n\
              - 50 Unbatched Individual Inserts: {:.2} ms ({:.2} ms/commit)\n\
              ================================",
-            batch_ms, batch_throughput, meta_ms, meta_ms / total_lessons as f64,
-            lookup_ms, lookup_ms / 100.0, ind_ms, ind_avg_ms
+            batch_ms,
+            batch_throughput,
+            meta_ms,
+            meta_ms / total_lessons as f64,
+            lookup_ms,
+            lookup_ms / 100.0,
+            ind_ms,
+            ind_avg_ms
         );
 
         // Sanity thresholds
@@ -838,7 +952,10 @@ mod tests {
     fn test_crud_consistency_and_lifecycle() {
         let temp_dir = std::env::temp_dir().join(format!(
             "embedded_learner_crud_{}",
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         let db_file = temp_dir.join("crud.db");
 
@@ -881,7 +998,10 @@ mod tests {
         assert_eq!(get_completed_conn(&conn).len(), 0);
         let toggled_on = toggle_completed_conn(&conn, "lesson_crud_test").expect("toggle on");
         assert!(toggled_on);
-        assert_eq!(get_completed_conn(&conn), vec!["lesson_crud_test".to_string()]);
+        assert_eq!(
+            get_completed_conn(&conn),
+            vec!["lesson_crud_test".to_string()]
+        );
 
         let toggled_off = toggle_completed_conn(&conn, "lesson_crud_test").expect("toggle off");
         assert!(!toggled_off);
@@ -893,8 +1013,15 @@ mod tests {
 
         // 3. delete_lesson consistency: removes lesson AND progress entry
         delete_lesson_conn(&conn, "lesson_crud_test").expect("delete_lesson");
-        assert!(get_lesson_conn(&conn, "lesson_crud_test").is_none(), "lesson must be deleted");
-        assert_eq!(get_completed_conn(&conn).len(), 0, "progress for deleted lesson must be deleted");
+        assert!(
+            get_lesson_conn(&conn, "lesson_crud_test").is_none(),
+            "lesson must be deleted"
+        );
+        assert_eq!(
+            get_completed_conn(&conn).len(),
+            0,
+            "progress for deleted lesson must be deleted"
+        );
 
         // Deleting non-existent lesson is a no-op that succeeds
         assert!(delete_lesson_conn(&conn, "non_existent_lesson").is_ok());
@@ -917,15 +1044,33 @@ mod tests {
                 let _ = toggle_completed_conn(&conn, &format!("bulk_{i}"));
             }
         }
-        conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES ('current_id', 'bulk_3')", []).expect("set app_state");
+        conn.execute(
+            "INSERT OR REPLACE INTO app_state (key, value) VALUES ('current_id', 'bulk_3')",
+            [],
+        )
+        .expect("set app_state");
 
         assert_eq!(get_lesson_metas_conn(&conn).unwrap().len(), 10);
         assert_eq!(get_completed_conn(&conn).len(), 4); // 0, 3, 6, 9
 
         delete_all_lessons_conn(&conn, crate::state::Domain::Embedded).expect("delete_all_lessons");
-        assert_eq!(get_lesson_metas_conn(&conn).unwrap().len(), 0, "all lessons must be wiped");
-        assert_eq!(get_completed_conn(&conn).len(), 0, "all progress must be wiped");
-        let curr: Option<String> = conn.query_row("SELECT value FROM app_state WHERE key = 'current_id'", [], |r| r.get(0)).ok();
+        assert_eq!(
+            get_lesson_metas_conn(&conn).unwrap().len(),
+            0,
+            "all lessons must be wiped"
+        );
+        assert_eq!(
+            get_completed_conn(&conn).len(),
+            0,
+            "all progress must be wiped"
+        );
+        let curr: Option<String> = conn
+            .query_row(
+                "SELECT value FROM app_state WHERE key = 'current_id'",
+                [],
+                |r| r.get(0),
+            )
+            .ok();
         assert!(curr.is_none(), "current_id must be wiped from app_state");
 
         let _ = std::fs::remove_dir_all(&temp_dir);
@@ -935,11 +1080,17 @@ mod tests {
     fn test_font_selection_persistence_all_variants() {
         let temp_dir = std::env::temp_dir().join(format!(
             "embedded_learner_font_{}",
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         let db_file = temp_dir.join("font_test.db");
         let conn = open_connection_at(&db_file).unwrap();
-        let _ = conn.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)", []);
+        let _ = conn.execute(
+            "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)",
+            [],
+        );
 
         let fonts = ["inter", "atkinson", "system", "serif"];
         for font_name in fonts {
@@ -949,7 +1100,11 @@ mod tests {
             };
             assert!(save_settings_tx(&conn, &s).is_ok());
             let loaded = get_settings_conn(&conn);
-            assert_eq!(loaded.font, font_name, "Font {} failed to persist across simulated restart", font_name);
+            assert_eq!(
+                loaded.font, font_name,
+                "Font {} failed to persist across simulated restart",
+                font_name
+            );
         }
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
@@ -958,11 +1113,17 @@ mod tests {
     fn test_provider_switching_persistence() {
         let temp_dir = std::env::temp_dir().join(format!(
             "embedded_learner_prov_{}",
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         let db_file = temp_dir.join("prov_test.db");
         let conn = open_connection_at(&db_file).unwrap();
-        let _ = conn.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)", []);
+        let _ = conn.execute(
+            "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)",
+            [],
+        );
 
         // 1. Initial default is Antigravity
         let def = get_settings_conn(&conn);
@@ -1002,7 +1163,10 @@ mod tests {
     fn test_domain_scoping_and_migration() {
         let temp_dir = std::env::temp_dir().join(format!(
             "embedded_learner_dom_{}",
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         let db_file = temp_dir.join("domain_test.db");
         let conn = open_connection_at(&db_file).unwrap();
@@ -1032,7 +1196,13 @@ mod tests {
         sd.id = "sd-1".to_string();
         sd.domain = crate::state::Domain::SystemsDesign;
         save_lesson_conn(&conn, &sd).unwrap();
-        let count_in = |d| get_lesson_metas_conn(&conn).unwrap().into_iter().filter(|m| m.domain == d).count();
+        let count_in = |d| {
+            get_lesson_metas_conn(&conn)
+                .unwrap()
+                .into_iter()
+                .filter(|m| m.domain == d)
+                .count()
+        };
         assert_eq!(count_in(crate::state::Domain::Embedded), 1);
         assert_eq!(count_in(crate::state::Domain::SystemsDesign), 1);
 
@@ -1047,7 +1217,10 @@ mod tests {
     fn test_two_stage_delete_safety_simulation() {
         let temp_dir = std::env::temp_dir().join(format!(
             "embedded_learner_del_{}",
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         let db_file = temp_dir.join("delete_test.db");
         let conn = open_connection_at(&db_file).unwrap();
@@ -1071,8 +1244,16 @@ mod tests {
             created_at: Some(1720000000),
         };
         save_lesson_conn(&conn, &sample).unwrap();
-        conn.execute("INSERT INTO progress (lesson_id) VALUES ('test-del-safe-1')", []).unwrap();
-        conn.execute("INSERT INTO app_state (key, value) VALUES ('current_id', 'test-del-safe-1')", []).unwrap();
+        conn.execute(
+            "INSERT INTO progress (lesson_id) VALUES ('test-del-safe-1')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO app_state (key, value) VALUES ('current_id', 'test-del-safe-1')",
+            [],
+        )
+        .unwrap();
 
         // Stage 1: armed = false -> click arms it.
         let mut armed = false;
@@ -1081,9 +1262,13 @@ mod tests {
         }
         assert!(armed);
         // Data is not touched!
-        let count: i64 = conn.query_row("SELECT COUNT(*) FROM lessons", [], |r| r.get(0)).unwrap();
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM lessons", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(count, 1, "Lessons must not be touched on stage 1 arming");
-        let progress_count: i64 = conn.query_row("SELECT COUNT(*) FROM progress", [], |r| r.get(0)).unwrap();
+        let progress_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM progress", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(progress_count, 1);
 
         // Stage 2: armed = true -> second click triggers deletion.
@@ -1092,10 +1277,20 @@ mod tests {
             delete_all_lessons_conn(&conn, crate::state::Domain::Embedded).unwrap();
         }
         assert!(!armed);
-        let final_count: i64 = conn.query_row("SELECT COUNT(*) FROM lessons", [], |r| r.get(0)).unwrap();
-        assert_eq!(final_count, 0, "Lessons must be wiped after stage 2 confirmation");
-        let final_prog: i64 = conn.query_row("SELECT COUNT(*) FROM progress", [], |r| r.get(0)).unwrap();
-        assert_eq!(final_prog, 0, "Progress must be wiped after stage 2 confirmation");
+        let final_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM lessons", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(
+            final_count, 0,
+            "Lessons must be wiped after stage 2 confirmation"
+        );
+        let final_prog: i64 = conn
+            .query_row("SELECT COUNT(*) FROM progress", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(
+            final_prog, 0,
+            "Progress must be wiped after stage 2 confirmation"
+        );
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
 
@@ -1103,7 +1298,10 @@ mod tests {
     fn test_export_library_json_structure_and_validity() {
         let temp_dir = std::env::temp_dir().join(format!(
             "embedded_learner_exp_{}",
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         let db_file = temp_dir.join("export_test.db");
         let conn = open_connection_at(&db_file).unwrap();
@@ -1118,17 +1316,19 @@ mod tests {
             id: "les-uart-1".to_string(),
             title: "UART Hardware Protocol".to_string(),
             summary: "Asynchronous serial communication".to_string(),
-            body: "# UART Protocol\n\nBaud rates and start/stop bits: $T_{bit} = 1 / \\text{baud}$.".to_string(),
+            body:
+                "# UART Protocol\n\nBaud rates and start/stop bits: $T_{bit} = 1 / \\text{baud}$."
+                    .to_string(),
             from_topic: Some("UART".to_string()),
-            quiz: vec![
-                Question {
-                    q: "What is the standard idle line state in UART?".to_string(),
-                    options: vec!["Logic High (1)".to_string(), "Logic Low (0)".to_string()],
-                    answer: 0,
-                    explain: "UART idles at high logic level.".to_string(),
-                }
-            ],
-            related: Some(vec![serde_json::json!({"id": "les-spi-1", "title": "SPI Bus"})]),
+            quiz: vec![Question {
+                q: "What is the standard idle line state in UART?".to_string(),
+                options: vec!["Logic High (1)".to_string(), "Logic Low (0)".to_string()],
+                answer: 0,
+                explain: "UART idles at high logic level.".to_string(),
+            }],
+            related: Some(vec![
+                serde_json::json!({"id": "les-spi-1", "title": "SPI Bus"}),
+            ]),
             created_at: Some(1729000000123),
         };
         save_lesson_conn(&conn, &l1).unwrap();
@@ -1150,12 +1350,22 @@ mod tests {
     fn test_clear_progress_persistence() {
         let temp_dir = std::env::temp_dir().join(format!(
             "embedded_learner_prog_{}",
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         let db_file = temp_dir.join("prog_test.db");
         let conn = open_connection_at(&db_file).unwrap();
-        let _ = conn.execute("CREATE TABLE IF NOT EXISTS progress (lesson_id TEXT PRIMARY KEY)", []);
-        conn.execute("INSERT INTO progress (lesson_id) VALUES ('les-1'), ('les-2')", []).unwrap();
+        let _ = conn.execute(
+            "CREATE TABLE IF NOT EXISTS progress (lesson_id TEXT PRIMARY KEY)",
+            [],
+        );
+        conn.execute(
+            "INSERT INTO progress (lesson_id) VALUES ('les-1'), ('les-2')",
+            [],
+        )
+        .unwrap();
         assert_eq!(get_completed_conn(&conn).len(), 2);
 
         clear_progress_conn(&conn).unwrap();
@@ -1181,7 +1391,10 @@ mod empty_library_tests {
         {
             let conn = open_connection_at(&db_file).unwrap();
             init_db_conn(&conn).unwrap();
-            assert!(!get_lesson_metas_conn(&conn).unwrap().is_empty(), "first launch must seed");
+            assert!(
+                !get_lesson_metas_conn(&conn).unwrap().is_empty(),
+                "first launch must seed"
+            );
         }
 
         // User deletes everything (UI path)
@@ -1215,9 +1428,16 @@ mod empty_library_tests {
         let conn = open_connection_at(&db_file).unwrap();
         init_db_conn(&conn).unwrap();
         let seeded_marker: i64 = conn
-            .query_row("SELECT COUNT(*) FROM app_state WHERE key = 'seeded'", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM app_state WHERE key = 'seeded'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap_or(0);
-        assert_eq!(seeded_marker, 1, "seeded marker must be set after first launch");
+        assert_eq!(
+            seeded_marker, 1,
+            "seeded marker must be set after first launch"
+        );
         assert!(!get_lesson_metas_conn(&conn).unwrap().is_empty());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
@@ -1258,8 +1478,8 @@ pub mod srs {
             .unwrap_or((2.5, 0.0));
 
         let (new_ease, new_interval) = match quality {
-            0 => ((ease - 0.2).max(1.3), 0.0),                            // ~10 min
-            1 => ((ease - 0.15).max(1.3), (interval * 1.2).max(0.5)),     // 12 h min
+            0 => ((ease - 0.2).max(1.3), 0.0), // ~10 min
+            1 => ((ease - 0.15).max(1.3), (interval * 1.2).max(0.5)), // 12 h min
             2 => {
                 let e = ease;
                 let iv = if interval <= 0.0 { 1.0 } else { interval * e };
@@ -1267,12 +1487,20 @@ pub mod srs {
             }
             _ => {
                 let e = (ease + 0.15).min(3.0);
-                let iv = if interval <= 0.0 { 3.0 } else { interval * e * 1.3 };
+                let iv = if interval <= 0.0 {
+                    3.0
+                } else {
+                    interval * e * 1.3
+                };
                 (e, iv)
             }
         };
 
-        let due_at = if new_interval <= 0.0 { now() + 600 } else { now() + (new_interval * 86400.0) as i64 };
+        let due_at = if new_interval <= 0.0 {
+            now() + 600
+        } else {
+            now() + (new_interval * 86400.0) as i64
+        };
 
         conn.execute(
             "INSERT INTO card_progress (card_id, lesson_id, ease, interval_days, due_at, last_rating) \
@@ -1317,7 +1545,11 @@ pub mod srs {
         let mut out = Vec::new();
         for row in rows.flatten() {
             let (card_id, lesson_id, lesson_title, quiz_json) = row;
-            let idx: usize = card_id.rsplit('#').next().and_then(|s| s.parse().ok()).unwrap_or(0);
+            let idx: usize = card_id
+                .rsplit('#')
+                .next()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
             if let Ok(quiz) = serde_json::from_str::<Vec<Question>>(&quiz_json) {
                 if let Some(q) = quiz.get(idx) {
                     out.push(DueCard {

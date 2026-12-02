@@ -17,10 +17,8 @@ pub fn SettingsModal(
     settings: Signal<Settings>,
     lessons: Signal<Vec<LessonMeta>>,
     completed: Signal<Vec<String>>,
-    #[props(default)]
-    on_save: Option<EventHandler<Settings>>,
-    #[props(default)]
-    on_close: Option<EventHandler<()>>,
+    #[props(default)] on_save: Option<EventHandler<Settings>>,
+    #[props(default)] on_close: Option<EventHandler<()>>,
 ) -> Element {
     let initial = settings.read().clone();
     let mut provider = use_signal(|| initial.provider.clone());
@@ -45,7 +43,10 @@ pub fn SettingsModal(
             spawn(async move {
                 let st = crate::ai::antigravity_status().await;
                 if st.logged_in && st.source == "omp" {
-                    ag_status_text.set(format!("✓ Antigravity via omp — {} · no login needed", st.email));
+                    ag_status_text.set(format!(
+                        "✓ Antigravity via omp — {} · no login needed",
+                        st.email
+                    ));
                     ag_logged_in.set(true);
                     ag_is_omp.set(true);
                 } else if st.logged_in {
@@ -131,19 +132,17 @@ pub fn SettingsModal(
         });
     };
 
-    let export_json = move |_| {
-        match crate::db::export_all_json() {
-            Ok(json_str) => {
-                crate::export::download(
-                    "application/json;charset=utf-8",
-                    "embedded-systems-library.json",
-                    &json_str,
-                );
-                test_result.set(("✓ Library backup exported".to_string(), true));
-            }
-            Err(_) => {
-                test_result.set(("No lessons to export".to_string(), false));
-            }
+    let export_json = move |_| match crate::db::export_all_json() {
+        Ok(json_str) => {
+            crate::export::download(
+                "application/json;charset=utf-8",
+                "embedded-systems-library.json",
+                &json_str,
+            );
+            test_result.set(("✓ Library backup exported".to_string(), true));
+        }
+        Err(_) => {
+            test_result.set(("No lessons to export".to_string(), false));
         }
     };
 
@@ -508,5 +507,3 @@ pub fn SettingsModal(
         }
     }
 }
-
-

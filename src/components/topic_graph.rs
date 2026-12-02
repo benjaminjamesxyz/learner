@@ -11,7 +11,8 @@ fn word_vec(text: &str) -> HashMap<String, u32> {
         "which", "their", "there", "these", "those", "about", "would", "been", "also", "into",
         "than", "them", "then", "like", "some", "more", "only", "over", "such", "most", "each",
         "very", "used", "using", "because", "while", "where", "after", "before", "between", "both",
-        "should", "could", "does", "done", "make", "made", "just", "common", "often", "need", "needs",
+        "should", "could", "does", "done", "make", "made", "just", "common", "often", "need",
+        "needs",
     ]
     .iter()
     .copied()
@@ -59,7 +60,8 @@ pub fn compute_node_coordinates(count: usize, cx: f64, cy: f64) -> Vec<(f64, f64
     let r = compute_radius(count);
     let mut coords = Vec::with_capacity(count);
     for i in 0..count {
-        let a = -std::f64::consts::FRAC_PI_2 + (i as f64 * 2.0 * std::f64::consts::PI) / (count as f64);
+        let a =
+            -std::f64::consts::FRAC_PI_2 + (i as f64 * 2.0 * std::f64::consts::PI) / (count as f64);
         coords.push((cx + r * a.cos(), cy + r * a.sin()));
     }
     coords
@@ -99,8 +101,7 @@ pub fn TopicGraph(
     lessons: Signal<Vec<LessonMeta>>,
     completed: Signal<Vec<String>>,
     on_select_lesson: EventHandler<String>,
-    #[props(default)]
-    on_close: Option<EventHandler<()>>,
+    #[props(default)] on_close: Option<EventHandler<()>>,
 ) -> Element {
     if !*open.read() {
         return rsx! {};
@@ -108,7 +109,6 @@ pub fn TopicGraph(
 
     let all_lessons = lessons.read().clone();
     let completed_ids = completed.read().clone();
-
 
     let w = 1000.0f64;
     let h = 700.0f64;
@@ -125,7 +125,8 @@ pub fn TopicGraph(
 
         let mut computed_nodes = Vec::new();
         for (i, l) in all_lessons.iter().enumerate() {
-            let a = -std::f64::consts::FRAC_PI_2 + (i as f64 * 2.0 * std::f64::consts::PI) / (count as f64);
+            let a = -std::f64::consts::FRAC_PI_2
+                + (i as f64 * 2.0 * std::f64::consts::PI) / (count as f64);
             let x = cx + r * a.cos();
             let y = cy + r * a.sin();
             let is_done = completed_ids.contains(&l.id);
@@ -298,18 +299,39 @@ mod tests {
     fn test_similarity_bounds_exhaustive() {
         let test_cases = [
             ("stm32 gpio uart timer spi dma", "stm32 gpio uart i2c can"),
-            ("c++ embedded firmware register volatile", "c++ template metaprogramming inline"),
-            ("arm cortex-m4 nvic systick rtos", "rtos task queue semaphore mutex"),
-            ("flash eeprom memory-mapped io bus", "bus fault hardfault usagefault memmanage"),
-            ("adc dac dma sampling buffer", "sampling timer pwm capture compare"),
+            (
+                "c++ embedded firmware register volatile",
+                "c++ template metaprogramming inline",
+            ),
+            (
+                "arm cortex-m4 nvic systick rtos",
+                "rtos task queue semaphore mutex",
+            ),
+            (
+                "flash eeprom memory-mapped io bus",
+                "bus fault hardfault usagefault memmanage",
+            ),
+            (
+                "adc dac dma sampling buffer",
+                "sampling timer pwm capture compare",
+            ),
         ];
 
         for (text_a, text_b) in test_cases {
             let a = word_vec(text_a);
             let b = word_vec(text_b);
             let pct = cosine_pct(&a, &b);
-            assert!(pct <= 100, "Cosine percentage {} exceeded 100 for texts: '{}' vs '{}'", pct, text_a, text_b);
-            assert!(pct > 0, "Expected non-zero similarity for overlapping texts");
+            assert!(
+                pct <= 100,
+                "Cosine percentage {} exceeded 100 for texts: '{}' vs '{}'",
+                pct,
+                text_a,
+                text_b
+            );
+            assert!(
+                pct > 0,
+                "Expected non-zero similarity for overlapping texts"
+            );
         }
     }
 
@@ -318,7 +340,10 @@ mod tests {
         let empty = word_vec("");
         let stopwords = word_vec("the and for with from that this");
         assert!(empty.is_empty());
-        assert!(stopwords.is_empty(), "Stopwords should be filtered out entirely");
+        assert!(
+            stopwords.is_empty(),
+            "Stopwords should be filtered out entirely"
+        );
 
         let a = word_vec("stm32");
         assert_eq!(cosine_pct(&empty, &a), 0);
@@ -328,12 +353,24 @@ mod tests {
     #[test]
     fn test_tokenization_special_cases() {
         let map = word_vec("C++ programming with I2C and SPI-bus on Cortex-M4");
-        assert!(map.contains_key("c++"), "c++ should be preserved as 3-char token");
+        assert!(
+            map.contains_key("c++"),
+            "c++ should be preserved as 3-char token"
+        );
         assert!(map.contains_key("i2c"), "i2c should be preserved");
-        assert!(map.contains_key("spi-bus"), "hyphenated token spi-bus should be preserved");
-        assert!(map.contains_key("cortex-m4"), "cortex-m4 should be preserved");
+        assert!(
+            map.contains_key("spi-bus"),
+            "hyphenated token spi-bus should be preserved"
+        );
+        assert!(
+            map.contains_key("cortex-m4"),
+            "cortex-m4 should be preserved"
+        );
         assert!(!map.contains_key("and"), "Stopword 'and' should be removed");
-        assert!(!map.contains_key("on"), "Short token 'on' (<3 chars) should be removed");
+        assert!(
+            !map.contains_key("on"),
+            "Short token 'on' (<3 chars) should be removed"
+        );
     }
 
     #[test]
@@ -357,8 +394,18 @@ mod tests {
 
             // Every node must be strictly inside the 1000x700 canvas with padding
             for (x, y) in &coords {
-                assert!(*x >= 200.0 && *x <= 800.0, "x coordinate {} out of bounds for count {}", x, count);
-                assert!(*y >= 60.0 && *y <= 640.0, "y coordinate {} out of bounds for count {}", y, count);
+                assert!(
+                    *x >= 200.0 && *x <= 800.0,
+                    "x coordinate {} out of bounds for count {}",
+                    x,
+                    count
+                );
+                assert!(
+                    *y >= 60.0 && *y <= 640.0,
+                    "y coordinate {} out of bounds for count {}",
+                    y,
+                    count
+                );
             }
 
             // Node spacing check: for count >= 2, adjacent nodes must maintain separation
@@ -368,7 +415,12 @@ mod tests {
                     let dx = coords[next].0 - coords[i].0;
                     let dy = coords[next].1 - coords[i].1;
                     let dist = (dx * dx + dy * dy).sqrt();
-                    assert!(dist > 30.0 || count > 25, "Node spacing {} too close for count {}", dist, count);
+                    assert!(
+                        dist > 30.0 || count > 25,
+                        "Node spacing {} too close for count {}",
+                        dist,
+                        count
+                    );
                 }
             }
         }
@@ -383,4 +435,3 @@ mod tests {
         assert!((coords[0].1 - (350.0 - 146.0)).abs() < 1e-6);
     }
 }
-

@@ -1,0 +1,51 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify tag matches Cargo.toml version
+        run: |
+          VERSION="v$(grep -m1 '^version' Cargo.toml | sed 's/version *= *"\(.*\)"/\1/')"
+          if [ "${GITHUB_REF_NAME}" != "${VERSION}" ]; then
+            echo "tag ${GITHUB_REF_NAME} != Cargo.toml ${VERSION}"
+            exit 1
+          fi
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release
+        run: cargo build --release
+      - name: Package
+        run: |
+          mkdir -p dist/embedded-systems-learner-${GITHUB_REF_NAME}/target/release
+          install -m755 target/release/dioxus-app \
+                dist/embedded-systems-learner-${GITHUB_REF_NAME}/target/release/dioxus-app
+          cp -r assets dist/embedded-systems-learner-${GITHUB_REF_NAME}/assets
+          cp install-linux.sh README.md dist/embedded-systems-learner-${GITHUB_REF_NAME}/
+          tar -czf embedded-systems-learner-${GITHUB_REF_NAME}-x86_64-linux.tar.gz -C dist .
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Embedded Systems Learner ${{ github.ref_name }}
+          body: |
+            Desktop build ${{ github.ref_name }} (Linux x86_64).
+
+            ```
+            tar xzf embedded-systems-learner-${{ github.ref_name }}-x86_64-linux.tar.gz
+            cd dist/embedded-systems-learner-${{ github.ref_name }}
+            ./install-linux.sh
+            ```
+          files: embedded-systems-learner-${{ github.ref_name }}-x86_64-linux.tar.gz

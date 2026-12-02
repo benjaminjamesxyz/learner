@@ -1,5 +1,5 @@
-use dioxus::prelude::*;
 use crate::state::Question;
+use dioxus::prelude::*;
 
 #[component]
 pub fn QuizComponent(
@@ -7,8 +7,7 @@ pub fn QuizComponent(
     /// Dioxus reuses this component instance across lessons otherwise.
     lesson_id: String,
     quiz: Vec<Question>,
-    #[props(default)]
-    on_complete: Option<EventHandler<()>>,
+    #[props(default)] on_complete: Option<EventHandler<()>>,
 ) -> Element {
     // Stores picked option index for each question
     let mut picks = use_signal(|| vec![None::<usize>; quiz.len()]);

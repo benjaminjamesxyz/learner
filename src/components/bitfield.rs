@@ -123,12 +123,12 @@ fn close_dialog(mut open: Signal<bool>, on_close: Option<EventHandler<()>>) {
 #[component]
 pub fn Bitfield(
     open: Signal<bool>,
-    #[props(default)]
-    on_close: Option<EventHandler<()>>,
+    #[props(default)] on_close: Option<EventHandler<()>>,
 ) -> Element {
     let mut reg_value = use_signal(|| 0x00000000u32);
     let mut hex_input = use_signal(|| "0x00000000".to_string());
-    let mut c_snippet = use_signal(|| "// Click any bit, edit Hex, or test bitwise operations below:".to_string());
+    let mut c_snippet =
+        use_signal(|| "// Click any bit, edit Hex, or test bitwise operations below:".to_string());
     let mut op_type = use_signal(|| "set".to_string());
     let mut op_bit = use_signal(|| 0usize);
     let mut selected_preset = use_signal(|| 0usize);
@@ -142,7 +142,6 @@ pub fn Bitfield(
     let hex_display = format_hex(val);
     let dec_display = format_dec(val);
     let bin_display = format_bin(val);
-
 
     let copy_snippet = move |_| {
         let snippet = c_snippet.read().clone();
@@ -426,7 +425,10 @@ mod tests {
     fn test_readout_formatting_max() {
         assert_eq!(format_hex(0xFFFFFFFF), "0xFFFFFFFF");
         assert_eq!(format_dec(0xFFFFFFFF), "4294967295");
-        assert_eq!(format_bin(0xFFFFFFFF), "0b11111111_11111111_11111111_11111111");
+        assert_eq!(
+            format_bin(0xFFFFFFFF),
+            "0b11111111_11111111_11111111_11111111"
+        );
     }
 
     #[test]
@@ -443,7 +445,12 @@ mod tests {
         for bit in 0..=31 {
             let initial = 0u32;
             let toggled = initial ^ (1u32 << bit);
-            assert_eq!(toggled, 1u32 << bit, "Bit {} failed to set upon toggle", bit);
+            assert_eq!(
+                toggled,
+                1u32 << bit,
+                "Bit {} failed to set upon toggle",
+                bit
+            );
             assert_eq!((toggled >> bit) & 1, 1, "Bit {} should be 1", bit);
             // Toggling again returns to zero
             let back = toggled ^ (1u32 << bit);
@@ -537,5 +544,3 @@ mod tests {
         assert_eq!(PRESETS[6].value, 0x00000354);
     }
 }
-
-

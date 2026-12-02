@@ -17,8 +17,7 @@ pub struct FlashCard {
 pub fn FlashcardView(
     deck: Vec<FlashCard>,
     on_close: EventHandler<()>,
-    #[props(default)]
-    on_session_end: Option<EventHandler<()>>,
+    #[props(default)] on_session_end: Option<EventHandler<()>>,
 ) -> Element {
     let mut index = use_signal(|| 0usize);
     let mut flipped = use_signal(|| false);
@@ -121,7 +120,6 @@ pub fn FlashcardView(
     let card = &deck[idx];
     let q = &card.question;
     let is_last = idx + 1 >= total;
-
 
     let deck_r0 = std::rc::Rc::clone(&deck);
     let deck_r1 = std::rc::Rc::clone(&deck);
@@ -330,7 +328,12 @@ pub fn FlashcardView(
     }
 }
 
-fn do_rate(deck: &std::rc::Rc<Vec<FlashCard>>, mut rated: Signal<Vec<bool>>, index: Signal<usize>, quality: u8) {
+fn do_rate(
+    deck: &std::rc::Rc<Vec<FlashCard>>,
+    mut rated: Signal<Vec<bool>>,
+    index: Signal<usize>,
+    quality: u8,
+) {
     let idx = *index.read();
     let card = match deck.get(idx) {
         Some(c) => c,

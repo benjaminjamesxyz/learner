@@ -4,10 +4,10 @@ use crate::state::Settings;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-
 const CLIENT_ID: &str = "REDACTED_OAUTH_CLIENT_ID";
 const CLIENT_SECRET: &str = "REDACTED_OAUTH_CLIENT_SECRET";
-const ANTIGRAVITY_CLIENT_ID: &str = "REDACTED_OAUTH_CLIENT_ID";
+const ANTIGRAVITY_CLIENT_ID: &str =
+    "REDACTED_OAUTH_CLIENT_ID";
 const ANTIGRAVITY_CLIENT_SECRET: &str = "REDACTED_OAUTH_CLIENT_SECRET";
 const AUTHORIZE_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
@@ -18,9 +18,11 @@ const CALLBACK_ADDR: &str = "127.0.0.1:8085";
 
 const DAILY_ENDPOINT: &str = "https://daily-cloudcode-pa.googleapis.com";
 const PRIMARY_ENDPOINT: &str = "https://cloudcode-pa.googleapis.com";
-const ANTIGRAVITY_UA: &str = "antigravity/hub/2.24.0 (aidev_client; os_type=linux; arch=x64; cl=963137146)";
+const ANTIGRAVITY_UA: &str =
+    "antigravity/hub/2.24.0 (aidev_client; os_type=linux; arch=x64; cl=963137146)";
 const USER_AGENT_PREFIX: &str = "GeminiCLI/0.46.0";
-const CLIENT_METADATA: &str = "ideType=IDE_UNSPECIFIED,platform=PLATFORM_UNSPECIFIED,pluginType=GEMINI";
+const CLIENT_METADATA: &str =
+    "ideType=IDE_UNSPECIFIED,platform=PLATFORM_UNSPECIFIED,pluginType=GEMINI";
 const EXPIRY_SKEW_MS: i64 = 300_000;
 const MAX_OUTPUT_TOKENS: i64 = 8192;
 
@@ -127,12 +129,11 @@ fn now_ms() -> i64 {
 fn omp_antigravity_creds() -> Option<Credentials> {
     let home = std::env::var("HOME").ok()?;
     let db_path = format!("{home}/.omp/agent/agent.db");
-    let db = rusqlite::Connection::open_with_flags(
-        &db_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .ok()?;
-    db.busy_timeout(std::time::Duration::from_millis(500)).ok()?;
+    let db =
+        rusqlite::Connection::open_with_flags(&db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .ok()?;
+    db.busy_timeout(std::time::Duration::from_millis(500))
+        .ok()?;
     let row: Option<String> = db
         .query_row(
             "select data from auth_credentials \
@@ -150,7 +151,10 @@ fn omp_antigravity_creds() -> Option<Credentials> {
         access_token: access,
         refresh_token: refresh,
         expires_at_ms: expires,
-        project_id: v["projectId"].as_str().unwrap_or("aicode-consumers").to_string(),
+        project_id: v["projectId"]
+            .as_str()
+            .unwrap_or("aicode-consumers")
+            .to_string(),
         email: v["email"].as_str().unwrap_or("").to_string(),
     })
 }
@@ -222,7 +226,10 @@ async fn discover_project(access: &str, user_override: Option<&str>) -> Result<S
         if let Ok(resp) = client
             .post(&url)
             .bearer_auth(access)
-            .header("User-Agent", user_agent(crate::state::DEFAULT_ANTIGRAVITY_MODEL))
+            .header(
+                "User-Agent",
+                user_agent(crate::state::DEFAULT_ANTIGRAVITY_MODEL),
+            )
             .header("Client-Metadata", CLIENT_METADATA)
             .json(&serde_json::json!({
                 "cloudaicompanionProject": null,
@@ -297,7 +304,7 @@ fn percent_decode(s: &str) -> String {
 }
 
 fn extract_code(target: &str) -> Option<String> {
-    let query = target.split_once('?')? .1;
+    let query = target.split_once('?')?.1;
     let raw = query.split('&').find_map(|kv| {
         let (k, v) = kv.split_once('=')?;
         if k == "code" {
@@ -318,7 +325,8 @@ pub async fn antigravity_login(gcp_project: Option<String>) -> Result<serde_json
     let auth_url = format!(
         "{AUTHORIZE_URL}?response_type=code&client_id={CLIENT_ID}&redirect_uri={REDIRECT_URI}\
          &scope={SCOPES}&access_type=offline&prompt=consent"
-    ).replace(' ', "%20");
+    )
+    .replace(' ', "%20");
 
     let _ = std::process::Command::new("xdg-open")
         .arg(&auth_url)
@@ -335,13 +343,22 @@ pub async fn antigravity_login(gcp_project: Option<String>) -> Result<serde_json
         let mut buf = Vec::new();
         let mut chunk = [0u8; 4096];
         loop {
-            let n = match tokio::time::timeout(std::time::Duration::from_secs(10), stream.read(&mut chunk)).await {
+            let n = match tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                stream.read(&mut chunk),
+            )
+            .await
+            {
                 Ok(r) => r.map_err(|e| e.to_string())?,
                 Err(_) => break,
             };
-            if n == 0 { break; }
+            if n == 0 {
+                break;
+            }
             buf.extend_from_slice(&chunk[..n]);
-            if buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.len() > 65536 { break; }
+            if buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.len() > 65536 {
+                break;
+            }
         }
         let req = String::from_utf8_lossy(&buf);
         let first_line = req.lines().next().unwrap_or("");
@@ -363,7 +380,8 @@ pub async fn antigravity_login(gcp_project: Option<String>) -> Result<serde_json
     ])
     .await?;
 
-    let refresh_token = refresh.ok_or("Google did not return a refresh token; try logging in again")?;
+    let refresh_token =
+        refresh.ok_or("Google did not return a refresh token; try logging in again")?;
     let client = reqwest::Client::new();
     let email = client
         .get(USERINFO_URL)
@@ -427,7 +445,9 @@ pub async fn resolve_antigravity_creds(
 
     let mut creds = own
         .or_else(|| load_creds_sync().ok().flatten())
-        .ok_or_else(|| "not logged in to Antigravity; click Google Login in Settings".to_string())?;
+        .ok_or_else(|| {
+            "not logged in to Antigravity; click Google Login in Settings".to_string()
+        })?;
 
     if creds.expires_at_ms - now_ms() < EXPIRY_SKEW_MS {
         refresh_access_token(&mut creds).await?;
@@ -558,12 +578,16 @@ pub async fn antigravity_chat(
                 let drained = buf.drain(..=pos).collect::<Vec<u8>>();
                 let line = String::from_utf8_lossy(&drained);
                 let data = line.trim_end();
-                let Some(data) = data.strip_prefix("data:") else { continue };
+                let Some(data) = data.strip_prefix("data:") else {
+                    continue;
+                };
                 let data = data.trim();
                 if data.is_empty() || data == "[DONE]" {
                     continue;
                 }
-                let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else { continue };
+                let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else {
+                    continue;
+                };
                 if let Some(err) = v["error"]["message"].as_str() {
                     stream_error = Some(err.to_string());
                     continue;
@@ -681,13 +705,11 @@ pub async fn ai_chat(
         .build()
         .map_err(|e| format!("client build failed: {e}"))?;
     let build = || {
-        let req = client
-            .post(&url)
-            .json(&OpenAiChatRequest {
-                model,
-                messages,
-                stream: true,
-            });
+        let req = client.post(&url).json(&OpenAiChatRequest {
+            model,
+            messages,
+            stream: true,
+        });
         if api_key.is_empty() {
             req
         } else {
@@ -736,7 +758,10 @@ pub async fn ai_chat(
                     Ok(r) => {
                         let st = r.status();
                         let body = r.text().await.unwrap_or_default();
-                        return Err(format!("retry HTTP {st}: {}", body.chars().take(300).collect::<String>()));
+                        return Err(format!(
+                            "retry HTTP {st}: {}",
+                            body.chars().take(300).collect::<String>()
+                        ));
                     }
                     Err(e) => return Err(format!("retry send failed: {e}")),
                 }
@@ -833,7 +858,11 @@ pub fn extract_candidate_text(v: &serde_json::Value) -> Option<String> {
     let candidates = v["candidates"]
         .as_array()
         .or_else(|| v["response"]["candidates"].as_array())?;
-    let parts = candidates.first()?.get("content")?.get("parts")?.as_array()?;
+    let parts = candidates
+        .first()?
+        .get("content")?
+        .get("parts")?
+        .as_array()?;
     let mut s = String::new();
     for p in parts {
         if let Some(t) = p["text"].as_str() {
@@ -857,7 +886,10 @@ mod tests {
             ag_model: "gemini-4-argon-low".to_string(),
             ..Settings::default()
         });
-        assert_eq!(antigravity.ag_model, crate::state::DEFAULT_ANTIGRAVITY_MODEL);
+        assert_eq!(
+            antigravity.ag_model,
+            crate::state::DEFAULT_ANTIGRAVITY_MODEL
+        );
 
         let zai = with_supported_models(Settings {
             provider: "zai".to_string(),
@@ -884,7 +916,10 @@ mod tests {
                 }
             }]
         });
-        assert_eq!(extract_candidate_text(&json), Some("Direct candidate".to_string()));
+        assert_eq!(
+            extract_candidate_text(&json),
+            Some("Direct candidate".to_string())
+        );
     }
 
     #[test]
@@ -898,7 +933,10 @@ mod tests {
                 }]
             }
         });
-        assert_eq!(extract_candidate_text(&json), Some("Wrapped candidate".to_string()));
+        assert_eq!(
+            extract_candidate_text(&json),
+            Some("Wrapped candidate".to_string())
+        );
     }
 
     #[test]
@@ -1000,11 +1038,19 @@ mod streaming_tests {
                 stream.flush().unwrap();
             }
         });
-        let msgs = vec![AgChatMsg { role: "user".to_string(), content: "hi".into() }];
+        let msgs = vec![AgChatMsg {
+            role: "user".to_string(),
+            content: "hi".into(),
+        }];
         let started = std::time::Instant::now();
-        let out = ai_chat(&format!("http://127.0.0.1:{port}/v1"), "", "m", &msgs).await.unwrap();
+        let out = ai_chat(&format!("http://127.0.0.1:{port}/v1"), "", "m", &msgs)
+            .await
+            .unwrap();
         assert_eq!(out, "ok");
-        assert!(started.elapsed() >= std::time::Duration::from_secs(1), "should have waited out the 429");
+        assert!(
+            started.elapsed() >= std::time::Duration::from_secs(1),
+            "should have waited out the 429"
+        );
     }
 
     /// Manual probe (ignored by default): hits the real Z.AI endpoint.
@@ -1012,9 +1058,21 @@ mod streaming_tests {
     #[tokio::test]
     #[ignore]
     async fn test_zai_streaming_live() {
-        let msgs = vec![AgChatMsg { role: "user".to_string(), content: "Say OK".into() }];
-        let res = ai_chat("https://api.z.ai/api/coding/paas/v4", "test-invalid-key", "glm-5.3-flash", &msgs).await;
+        let msgs = vec![AgChatMsg {
+            role: "user".to_string(),
+            content: "Say OK".into(),
+        }];
+        let res = ai_chat(
+            "https://api.z.ai/api/coding/paas/v4",
+            "test-invalid-key",
+            "glm-5.3-flash",
+            &msgs,
+        )
+        .await;
         let err = res.unwrap_err();
-        assert!(err.contains("401") || err.contains("Z.AI error"), "got: {err}");
+        assert!(
+            err.contains("401") || err.contains("Z.AI error"),
+            "got: {err}"
+        );
     }
 }

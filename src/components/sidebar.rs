@@ -23,17 +23,13 @@ pub fn Sidebar(
     on_graph: EventHandler<()>,
     on_playground: EventHandler<()>,
     on_settings: EventHandler<()>,
-    #[props(default)]
-    on_review_due: Option<EventHandler<()>>,
-    #[props(default)]
-    due_count: Option<Signal<usize>>,
-    #[props(default)]
-    on_delete_all: Option<EventHandler<()>>,
+    #[props(default)] on_review_due: Option<EventHandler<()>>,
+    #[props(default)] due_count: Option<Signal<usize>>,
+    #[props(default)] on_delete_all: Option<EventHandler<()>>,
     /// Desktop chat-panel toggle (mobile uses the floating FABs).
     #[props(default)]
     on_toggle_chat: Option<EventHandler<()>>,
-    #[props(default)]
-    chat_open: bool,
+    #[props(default)] chat_open: bool,
 ) -> Element {
     let mut delete_arm_id = use_signal(|| None::<String>);
     let mut delete_all_armed = use_signal(|| false);
@@ -318,7 +314,10 @@ pub fn Sidebar(
 }
 
 /// Filter lessons matching query in title or summary (case-insensitive, whitespace-trimmed)
-pub fn filter_lessons<'a>(all_lessons: &'a [LessonMeta], query: &str) -> Vec<(usize, &'a LessonMeta)> {
+pub fn filter_lessons<'a>(
+    all_lessons: &'a [LessonMeta],
+    query: &str,
+) -> Vec<(usize, &'a LessonMeta)> {
     let q = query.trim().to_lowercase();
     all_lessons
         .iter()
@@ -327,15 +326,17 @@ pub fn filter_lessons<'a>(all_lessons: &'a [LessonMeta], query: &str) -> Vec<(us
             if q.is_empty() {
                 true
             } else {
-                l.title.to_lowercase().contains(&q)
-                    || l.summary.to_lowercase().contains(&q)
+                l.title.to_lowercase().contains(&q) || l.summary.to_lowercase().contains(&q)
             }
         })
         .collect()
 }
 
 /// Calculates completion progress stats, ignoring deleted/stale IDs
-pub fn calculate_completion_stats(all_lessons: &[LessonMeta], completed_ids: &[String]) -> (usize, usize, f64) {
+pub fn calculate_completion_stats(
+    all_lessons: &[LessonMeta],
+    completed_ids: &[String],
+) -> (usize, usize, f64) {
     let total_count = all_lessons.len();
     let done_count = completed_ids
         .iter()
@@ -351,7 +352,10 @@ pub fn calculate_completion_stats(all_lessons: &[LessonMeta], completed_ids: &[S
 
 /// Computes navigation bounds for previous and next buttons
 #[cfg(test)]
-pub fn compute_nav_bounds(lessons: &[LessonMeta], current_id: Option<&str>) -> (Option<usize>, bool, bool) {
+pub fn compute_nav_bounds(
+    lessons: &[LessonMeta],
+    current_id: Option<&str>,
+) -> (Option<usize>, bool, bool) {
     let active_index = current_id.and_then(|id| lessons.iter().position(|l| l.id == id));
     let has_prev = active_index.map(|idx| idx > 0).unwrap_or(false);
     let has_next = active_index
@@ -440,14 +444,21 @@ mod tests {
         assert_eq!(res_empty[3].0, 3);
 
         let res_ws = filter_lessons(&lessons, "   \t\n  ");
-        assert_eq!(res_ws.len(), 4, "Whitespace query should return all lessons");
+        assert_eq!(
+            res_ws.len(),
+            4,
+            "Whitespace query should return all lessons"
+        );
     }
 
     #[test]
     fn test_filter_non_matching_query() {
         let lessons = sample_lessons();
         let res = filter_lessons(&lessons, "QuantumComputing");
-        assert!(res.is_empty(), "Non-matching query should return empty list");
+        assert!(
+            res.is_empty(),
+            "Non-matching query should return empty list"
+        );
     }
 
     #[test]
@@ -491,7 +502,10 @@ mod tests {
         let res = filter_lessons(&lessons, "DMA");
         assert_eq!(res.len(), 1);
         // Lesson 3 was at index 2 in original list
-        assert_eq!(res[0].0, 2, "Filtered result must preserve curriculum index (2)");
+        assert_eq!(
+            res[0].0, 2,
+            "Filtered result must preserve curriculum index (2)"
+        );
     }
 
     #[test]
@@ -502,7 +516,10 @@ mod tests {
             many_lessons.push(LessonMeta {
                 id: format!("id-{}", i),
                 title: format!("Microcontroller Topic #{}: Interrupts and Timers", i),
-                summary: format!("Comprehensive analysis of peripheral block {} and volatile registers", i),
+                summary: format!(
+                    "Comprehensive analysis of peripheral block {} and volatile registers",
+                    i
+                ),
                 from_topic: None,
                 created_at: None,
                 domain: crate::state::Domain::Embedded,
@@ -518,18 +535,29 @@ mod tests {
         }
         let elapsed = start.elapsed();
         // 3000 filters over 200 lessons should complete in well under 1000ms even under CPU load
-        assert!(elapsed.as_millis() < 1000, "Filtering 3,000 times took too long: {:?}", elapsed);
+        assert!(
+            elapsed.as_millis() < 1000,
+            "Filtering 3,000 times took too long: {:?}",
+            elapsed
+        );
     }
 
     #[test]
     fn test_completion_stats() {
         let lessons = sample_lessons();
-        let completed = vec!["lesson-1".to_string(), "lesson-3".to_string(), "stale-id".to_string()];
+        let completed = vec![
+            "lesson-1".to_string(),
+            "lesson-3".to_string(),
+            "stale-id".to_string(),
+        ];
 
         let (done, total, pct) = calculate_completion_stats(&lessons, &completed);
         assert_eq!(done, 2, "Stale ID should be excluded from done count");
         assert_eq!(total, 4);
-        assert!((pct - 50.0).abs() < f64::EPSILON, "Percentage should be 50.0%");
+        assert!(
+            (pct - 50.0).abs() < f64::EPSILON,
+            "Percentage should be 50.0%"
+        );
 
         let (done0, total0, pct0) = calculate_completion_stats(&[], &completed);
         assert_eq!(done0, 0);
@@ -570,22 +598,34 @@ mod tests {
         assert!(!prev0, "First lesson must disable Prev");
         assert!(next0, "First lesson must enable Next");
         assert_eq!(get_prev_id(&lessons, Some("lesson-1")), None);
-        assert_eq!(get_next_id(&lessons, Some("lesson-1")), Some("lesson-2".to_string()));
+        assert_eq!(
+            get_next_id(&lessons, Some("lesson-1")),
+            Some("lesson-2".to_string())
+        );
 
         // 2. Middle lesson: index 1
         let (idx1, prev1, next1) = compute_nav_bounds(&lessons, Some("lesson-2"));
         assert_eq!(idx1, Some(1));
         assert!(prev1, "Middle lesson must enable Prev");
         assert!(next1, "Middle lesson must enable Next");
-        assert_eq!(get_prev_id(&lessons, Some("lesson-2")), Some("lesson-1".to_string()));
-        assert_eq!(get_next_id(&lessons, Some("lesson-2")), Some("lesson-3".to_string()));
+        assert_eq!(
+            get_prev_id(&lessons, Some("lesson-2")),
+            Some("lesson-1".to_string())
+        );
+        assert_eq!(
+            get_next_id(&lessons, Some("lesson-2")),
+            Some("lesson-3".to_string())
+        );
 
         // 3. Last lesson: index 3
         let (idx3, prev3, next3) = compute_nav_bounds(&lessons, Some("lesson-4"));
         assert_eq!(idx3, Some(3));
         assert!(prev3, "Last lesson must enable Prev");
         assert!(!next3, "Last lesson must disable Next");
-        assert_eq!(get_prev_id(&lessons, Some("lesson-4")), Some("lesson-3".to_string()));
+        assert_eq!(
+            get_prev_id(&lessons, Some("lesson-4")),
+            Some("lesson-3".to_string())
+        );
         assert_eq!(get_next_id(&lessons, Some("lesson-4")), None);
 
         // 4. Invalid ID

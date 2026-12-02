@@ -38,7 +38,10 @@ pub fn render_markdown(md: &str) -> String {
                 if l == "wavedrom" || l == "waveform" || l == "wave" || l == "timing" {
                     in_custom_block = Some("wavedrom".to_string());
                     custom_block_text.clear();
-                } else if matches!(l.as_str(), "bitfield" | "bit-field" | "register" | "reg" | "packet" | "header" | "layout") {
+                } else if matches!(
+                    l.as_str(),
+                    "bitfield" | "bit-field" | "register" | "reg" | "packet" | "header" | "layout"
+                ) {
                     in_custom_block = Some("bitfield".to_string());
                     custom_block_text.clear();
                 } else if l == "mermaid" {
@@ -110,7 +113,8 @@ mod tests {
     fn test_render_bitfield_aliases() {
         let md = "```packet\n{reg: [{bits: 4, name: 'ver'}]}\n```";
         let html = render_markdown(md);
-        assert!(html.contains(r#"<div class="language-bitfield"><pre><code class="language-bitfield">"#));
+        assert!(html
+            .contains(r#"<div class="language-bitfield"><pre><code class="language-bitfield">"#));
         // wavedrom timing aliases must NOT be captured by the bitfield route
         let md2 = "```timing\n{signal: []}\n```";
         let html2 = render_markdown(md2);
@@ -122,8 +126,12 @@ mod tests {
     fn test_render_mermaid_and_wavedrom() {
         let md = "```mermaid\ngraph TD;\nA-->B;\n```\n\n```wavedrom\n{signal: []}\n```";
         let html = render_markdown(md);
-        assert!(html.contains(r#"<div class="language-mermaid"><pre><code class="language-mermaid">graph TD;"#));
-        assert!(html.contains(r#"<div class="language-wavedrom"><pre><code class="language-wavedrom">{signal: []}"#));
+        assert!(html.contains(
+            r#"<div class="language-mermaid"><pre><code class="language-mermaid">graph TD;"#
+        ));
+        assert!(html.contains(
+            r#"<div class="language-wavedrom"><pre><code class="language-wavedrom">{signal: []}"#
+        ));
     }
 
     #[test]

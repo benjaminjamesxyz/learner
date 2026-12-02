@@ -127,7 +127,10 @@ pub fn core_topics(domain: Domain) -> &'static [TopicCard] {
     }
 }
 
-pub fn find_existing_lesson<'a>(card: &TopicCard, lessons: &'a [LessonMeta]) -> Option<&'a LessonMeta> {
+pub fn find_existing_lesson<'a>(
+    card: &TopicCard,
+    lessons: &'a [LessonMeta],
+) -> Option<&'a LessonMeta> {
     let title_lower = card.title.to_lowercase();
     let prompt_lower = card.prompt.to_lowercase();
     lessons.iter().find(|l| {
@@ -138,9 +141,9 @@ pub fn find_existing_lesson<'a>(card: &TopicCard, lessons: &'a [LessonMeta]) -> 
             return true;
         }
 
-        card.keywords.iter().any(|k| {
-            l_title.contains(k) || l_from.contains(k)
-        })
+        card.keywords
+            .iter()
+            .any(|k| l_title.contains(k) || l_from.contains(k))
     })
 }
 
@@ -445,7 +448,8 @@ mod tests {
     fn test_compute_dynamic_explore_cards_excludes_generated() {
         let meta = LessonMeta {
             id: "test1".to_string(),
-            title: "Deep Dive: Memory-Mapped I/O, Volatile Pointers, and Bus Fault Hazards".to_string(),
+            title: "Deep Dive: Memory-Mapped I/O, Volatile Pointers, and Bus Fault Hazards"
+                .to_string(),
             summary: "Volatile pointers".to_string(),
             from_topic: Some("Deep dive into memory-mapped I/O".to_string()),
             created_at: None,
@@ -515,7 +519,10 @@ mod tests {
 
         let cards = compute_dynamic_explore_cards(&all_core, Domain::Embedded);
         // Since no custom suggestions in DB and all core topics are generated, cards should be empty
-        assert!(cards.is_empty(), "All generated topics should produce empty cards list to trigger completion banner");
+        assert!(
+            cards.is_empty(),
+            "All generated topics should produce empty cards list to trigger completion banner"
+        );
     }
 
     #[test]
@@ -553,15 +560,28 @@ mod tests {
             (id == "parent-spi").then(|| parent_lesson.clone())
         });
         // "Quad-SPI and Octal-SPI Flash" should be surfaced as a new recommendation
-        let qspi_card = cards.iter().find(|c| c.title == "Quad-SPI and Octal-SPI Flash");
-        assert!(qspi_card.is_some(), "Next suggestion Quad-SPI should be surfaced");
+        let qspi_card = cards
+            .iter()
+            .find(|c| c.title == "Quad-SPI and Octal-SPI Flash");
+        assert!(
+            qspi_card.is_some(),
+            "Next suggestion Quad-SPI should be surfaced"
+        );
         let qspi = qspi_card.unwrap();
         assert!(qspi.is_new_recommendation);
         assert_eq!(qspi.badge, "92% match");
-        assert_eq!(qspi.prompt, "Teach me this topic in depth: Quad-SPI and Octal-SPI Flash");
+        assert_eq!(
+            qspi.prompt,
+            "Teach me this topic in depth: Quad-SPI and Octal-SPI Flash"
+        );
 
         // "I2C Bus Protocol" is ALREADY in the library, so it must NOT be surfaced as a new recommendation
-        let i2c_card = cards.iter().find(|c| c.title == "I2C Bus Protocol" && c.is_new_recommendation);
-        assert!(i2c_card.is_none(), "Already-generated I2C must be excluded from suggestions");
+        let i2c_card = cards
+            .iter()
+            .find(|c| c.title == "I2C Bus Protocol" && c.is_new_recommendation);
+        assert!(
+            i2c_card.is_none(),
+            "Already-generated I2C must be excluded from suggestions"
+        );
     }
 }

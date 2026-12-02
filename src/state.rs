@@ -257,7 +257,11 @@ pub fn app_data_dir() -> PathBuf {
             return dir;
         }
     }
-    let base = dirs::data_local_dir().or_else(|| std::env::var("HOME").ok().map(|h| PathBuf::from(h).join(".local/share")));
+    let base = dirs::data_local_dir().or_else(|| {
+        std::env::var("HOME")
+            .ok()
+            .map(|h| PathBuf::from(h).join(".local/share"))
+    });
     match base {
         Some(b) => b.join("com.simson.embedded-learner"),
         None => PathBuf::from("data"),
@@ -274,7 +278,8 @@ mod tests {
 
     #[test]
     fn test_embedded_seed_lessons_parse() {
-        let lessons: Vec<Lesson> = serde_json::from_str(include_str!("../assets/lessons.json")).unwrap();
+        let lessons: Vec<Lesson> =
+            serde_json::from_str(include_str!("../assets/lessons.json")).unwrap();
         assert!(!lessons.is_empty(), "seed lessons should not be empty");
     }
 

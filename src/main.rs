@@ -63,9 +63,7 @@ fn App() -> Element {
     let mut completed = use_signal(|| initial_completed);
     let mut settings = use_signal(|| initial_settings);
     let mut current_id = use_signal(|| initial_current);
-    let mut active_lesson = use_signal(|| {
-        current_id.read().as_deref().and_then(db::get_lesson)
-    });
+    let mut active_lesson = use_signal(|| current_id.read().as_deref().and_then(db::get_lesson));
     let mut search_query = use_signal(String::new);
     let mut home_open = use_signal(|| false);
 
@@ -156,10 +154,7 @@ fn App() -> Element {
     // Apply active reading font to document body
     use_effect(move || {
         let font_val = settings.read().font.clone();
-        document::eval(&format!(
-            "document.body.dataset.font = '{}';",
-            font_val
-        ));
+        document::eval(&format!("document.body.dataset.font = '{}';", font_val));
     });
 
     // Mirror drawer signals onto body classes for the mobile CSS
@@ -360,7 +355,8 @@ fn App() -> Element {
 
     let handle_export_markdown = move |_| {
         if let Some(l) = active_lesson.read().clone() {
-            let content = export::format_markdown_export(&l.title, &l.summary, l.created_at, &l.body);
+            let content =
+                export::format_markdown_export(&l.title, &l.summary, l.created_at, &l.body);
             let filename = format!("{}.md", export::sanitize_export_filename(&l.title));
             export::download("text/markdown", &filename, &content);
         }

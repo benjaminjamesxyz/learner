@@ -87,7 +87,7 @@ pub fn use_window_geometry() {
             let sig = format!("{maximized}|{}x{}|{pos:?}", size.width, size.height);
             if sig != last {
                 last = sig;
-                    crate::state::save_window_state(&crate::state::WindowState {
+                crate::state::save_window_state(&crate::state::WindowState {
                     width: size.width as f64,
                     height: size.height as f64,
                     pos,

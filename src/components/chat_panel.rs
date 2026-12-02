@@ -26,10 +26,16 @@ fn tutor_system_prompt(domain: crate::state::Domain) -> &'static str {
     match domain {
         crate::state::Domain::Embedded => EMBEDDED_TUTOR_PROMPT,
         crate::state::Domain::SystemsDesign => SYSTEMS_DESIGN_TUTOR_PROMPT,
-        crate::state::Domain::ComputerArchitecture => crate::domain_content::computer_architecture::TUTOR_PROMPT,
+        crate::state::Domain::ComputerArchitecture => {
+            crate::domain_content::computer_architecture::TUTOR_PROMPT
+        }
         crate::state::Domain::Networking => crate::domain_content::networking::TUTOR_PROMPT,
-        crate::state::Domain::DatabaseInternals => crate::domain_content::database_internals::TUTOR_PROMPT,
-        crate::state::Domain::SecurityCryptography => crate::domain_content::security_cryptography::TUTOR_PROMPT,
+        crate::state::Domain::DatabaseInternals => {
+            crate::domain_content::database_internals::TUTOR_PROMPT
+        }
+        crate::state::Domain::SecurityCryptography => {
+            crate::domain_content::security_cryptography::TUTOR_PROMPT
+        }
         crate::state::Domain::OsInternals => crate::domain_content::os_internals::TUTOR_PROMPT,
         crate::state::Domain::MlSystems => crate::domain_content::ml_systems::TUTOR_PROMPT,
     }
@@ -104,7 +110,8 @@ fn send_chat_message(
         let sys_prompt = format!(
             "{}\n\nCurrent lesson: \"{}\". Lesson content:\n\n{}",
             tutor_system_prompt(s.domain),
-            l.title, l.body
+            l.title,
+            l.body
         );
         msgs.push(AgChatMsg {
             role: "system".to_string(),
@@ -123,11 +130,15 @@ fn send_chat_message(
         match result {
             Ok(reply) => {
                 let html = render_markdown(&reply);
-                chats.write().entry(lid.clone()).or_default().push(ChatMessage {
-                    role: "assistant".to_string(),
-                    content: reply,
-                    html: Some(html),
-                });
+                chats
+                    .write()
+                    .entry(lid.clone())
+                    .or_default()
+                    .push(ChatMessage {
+                        role: "assistant".to_string(),
+                        content: reply,
+                        html: Some(html),
+                    });
             }
             Err(e) => {
                 let hint = if s.provider == "antigravity" {
@@ -137,11 +148,15 @@ fn send_chat_message(
                 };
                 let err_content = format!("**Error:** {}\n\n{}", e, hint);
                 let html = render_markdown(&err_content);
-                chats.write().entry(lid.clone()).or_default().push(ChatMessage {
-                    role: "assistant".to_string(),
-                    content: err_content,
-                    html: Some(html),
-                });
+                chats
+                    .write()
+                    .entry(lid.clone())
+                    .or_default()
+                    .push(ChatMessage {
+                        role: "assistant".to_string(),
+                        content: err_content,
+                        html: Some(html),
+                    });
             }
         }
 
@@ -152,11 +167,9 @@ fn send_chat_message(
 
 #[component]
 pub fn ChatPanel(
-    #[props(default)]
-    lesson: Option<Lesson>,
+    #[props(default)] lesson: Option<Lesson>,
     settings: Signal<Settings>,
-    #[props(default)]
-    has_any_lessons: bool,
+    #[props(default)] has_any_lessons: bool,
     /// Desktop only: hides the panel (mobile hides it via the drawer scrim/FABs).
     #[props(default)]
     on_close: Option<EventHandler<()>>,

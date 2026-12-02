@@ -20,9 +20,9 @@ pub fn extract_and_sanitize_json(raw: &str) -> Result<String, String> {
         let snippet: String = raw.chars().take(120).collect();
         format!("no JSON object '{{' found in AI response: \"{snippet}...\"")
     })?;
-    let end = raw.rfind('}').ok_or_else(|| {
-        "no closing '}' found in AI response".to_string()
-    })?;
+    let end = raw
+        .rfind('}')
+        .ok_or_else(|| "no closing '}' found in AI response".to_string())?;
     if end <= start {
         return Err("malformed JSON bounds in AI response".to_string());
     }
@@ -107,11 +107,10 @@ fn clean_trailing_commas(s: &str) -> String {
 pub fn parse_lesson_response(raw: &str, fallback_topic: &str) -> Result<Lesson, String> {
     // Tier 1 & 2: Strict & Sanitized JSON Parsing
     if let Ok(sanitized) = extract_and_sanitize_json(raw) {
-        let parsed_val = serde_json::from_str::<serde_json::Value>(&sanitized)
-            .or_else(|_| {
-                let trailing_fixed = clean_trailing_commas(&sanitized);
-                serde_json::from_str::<serde_json::Value>(&trailing_fixed)
-            });
+        let parsed_val = serde_json::from_str::<serde_json::Value>(&sanitized).or_else(|_| {
+            let trailing_fixed = clean_trailing_commas(&sanitized);
+            serde_json::from_str::<serde_json::Value>(&trailing_fixed)
+        });
         if let Ok(val) = parsed_val {
             if let Ok(lesson) = build_lesson_from_value(&val, fallback_topic) {
                 return Ok(lesson);
@@ -130,10 +129,15 @@ pub fn parse_lesson_response(raw: &str, fallback_topic: &str) -> Result<Lesson, 
     }
 
     let snippet: String = raw.chars().take(200).collect();
-    Err(format!("Could not extract lesson content from AI response. Snippet: \"{snippet}\""))
+    Err(format!(
+        "Could not extract lesson content from AI response. Snippet: \"{snippet}\""
+    ))
 }
 
-fn build_lesson_from_value(val: &serde_json::Value, fallback_topic: &str) -> Result<Lesson, String> {
+fn build_lesson_from_value(
+    val: &serde_json::Value,
+    fallback_topic: &str,
+) -> Result<Lesson, String> {
     let title = val["title"]
         .as_str()
         .or_else(|| val["name"].as_str())
@@ -427,7 +431,11 @@ fn extract_related_fallback(s: &str) -> Option<Vec<serde_json::Value>> {
             }));
         }
     }
-    if list.is_empty() { None } else { Some(list) }
+    if list.is_empty() {
+        None
+    } else {
+        Some(list)
+    }
 }
 
 pub fn extract_lesson_fallback(raw: &str, fallback_topic: &str) -> Option<Lesson> {
@@ -591,7 +599,8 @@ Hope this was helpful!"##;
     }
   ]
 }"##;
-        let l = parse_lesson_response(raw, "MPU").expect("fallback should deterministically rescue broken line 19");
+        let l = parse_lesson_response(raw, "MPU")
+            .expect("fallback should deterministically rescue broken line 19");
         assert_eq!(l.title, "Memory Protection Unit (MPU) Setup");
         assert!(l.body.contains("MPU Setup"));
         assert_eq!(l.quiz.len(), 1);
@@ -626,7 +635,8 @@ Hope this was helpful!"##;
         let s = r#"{"code": "foo(1, 2, );", "a": 1,}"#;
         let out = clean_trailing_commas(s);
         assert!(out.contains("foo(1, 2, );"));
-        let v: serde_json::Value = serde_json::from_str(&out).expect("literal commas kept, trailing comma removed");
+        let v: serde_json::Value =
+            serde_json::from_str(&out).expect("literal commas kept, trailing comma removed");
         assert_eq!(v["a"], 1);
     }
 
@@ -641,7 +651,8 @@ Hope this was helpful!"##;
     #[test]
     fn test_concise_lesson_body_survives_fallback() {
         let raw = r##"{"title": "Tiny", "summary": "s", "body": "# T\nA concise lesson body.", "quiz": []}"##;
-        let l = extract_lesson_fallback(raw, "Tiny").expect("body under 50 chars but >= 20 should survive");
+        let l = extract_lesson_fallback(raw, "Tiny")
+            .expect("body under 50 chars but >= 20 should survive");
         assert_eq!(l.title, "Tiny");
     }
 }
