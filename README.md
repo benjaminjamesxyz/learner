@@ -74,6 +74,31 @@ Pick **Z.AI** in the provider dropdown and paste a Z.AI API key; models follow
 the GLM line (`glm-5.3-flash` default). Everything else (lessons, quizzes,
 flashcards, tutor persona) works the same.
 
+### Alternative: OpenAI-compatible endpoint (fully local)
+
+Pick **OpenAI-compatible endpoint**, set the base URL and model name, and any
+server speaking the OpenAI chat API works — including one on your own machine,
+which keeps every prompt offline:
+
+```bash
+ollama serve                      # or LM Studio, llama.cpp's server, vLLM, …
+# base URL: http://localhost:11484   → appends /v1/chat/completions
+# model:    llama3.1
+```
+
+A URL ending in `/v1` or `/v4` gets `/chat/completions` appended; anything else
+gets `/v1/chat/completions`. Leave the API key empty for local servers.
+
+## Privacy
+
+No telemetry, no analytics, no crash reporting. Everything you do — lessons,
+progress, flashcard scheduling, settings — stays in a local SQLite database.
+The only network traffic is to the AI provider you configure: the current
+lesson text and your tutor messages are sent there to generate lessons and
+answers. AI credentials are stored locally with `0600` permissions (or borrowed
+read-only from omp, never copied). Use the OpenAI-compatible provider with a
+local server if nothing should leave your machine.
+
 ## Data
 
 SQLite database and state live in `~/.local/share/com.benjaminjamesxyz.learner` on Linux.
