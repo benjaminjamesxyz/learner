@@ -7,21 +7,12 @@ use std::fs;
 use std::path::PathBuf;
 
 pub fn db_path() -> PathBuf {
-    // LEARNER_DB_PATH wins; EMBEDDED_LEARNER_DB_PATH kept as a deprecated alias.
-    for var in ["LEARNER_DB_PATH", "EMBEDDED_LEARNER_DB_PATH"] {
-        if let Ok(override_path) = std::env::var(var) {
-            if !override_path.trim().is_empty() {
-                return PathBuf::from(override_path.trim());
-            }
+    if let Ok(override_path) = std::env::var("LEARNER_DB_PATH") {
+        if !override_path.trim().is_empty() {
+            return PathBuf::from(override_path.trim());
         }
     }
-    let path = crate::state::app_data_dir().join("learner.db");
-    let old = path.with_file_name("embedded_learner.db");
-    // One-time rename: keep the pre-rename database.
-    if !path.exists() && old.exists() && fs::rename(&old, &path).is_err() {
-        return old;
-    }
-    path
+    crate::state::app_data_dir().join("learner.db")
 }
 
 pub fn open_connection_at(path: &std::path::Path) -> Result<Connection, String> {
