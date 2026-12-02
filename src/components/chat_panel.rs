@@ -74,12 +74,11 @@ fn send_chat_message(
 
     spawn(async move {
         let mut msgs: Vec<AgChatMsg> = Vec::new();
-        let sys_prompt = format!(
-            "{}\n\nCurrent lesson: \"{}\". Lesson content:\n\n{}",
-            tutor_system_prompt(s.domain),
-            l.title,
-            l.body
-        );
+        let sys_prompt = include_str!("../../prompts/tutor_context.md")
+            .trim_end()
+            .replace("{tutor_prompt}", tutor_system_prompt(s.domain))
+            .replace("{title}", &l.title)
+            .replace("{body}", &l.body);
         msgs.push(AgChatMsg {
             role: "system".to_string(),
             content: sys_prompt,

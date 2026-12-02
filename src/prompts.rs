@@ -6,8 +6,11 @@ pub fn lesson_system_prompt(domain: Domain) -> &'static str {
     domain.def().lesson_prompt
 }
 
+/// Every prompt lives as a text file under `prompts/` and is embedded at compile time.
 pub fn lesson_user_prompt(topic: &str) -> String {
-    format!("Teach me this topic: {topic}")
+    include_str!("../prompts/lesson_user.md")
+        .trim_end()
+        .replace("{topic}", topic)
 }
 
 pub fn suggest_system_prompt(domain: Domain) -> &'static str {
@@ -15,7 +18,9 @@ pub fn suggest_system_prompt(domain: Domain) -> &'static str {
 }
 
 pub fn suggest_user_prompt(question: &str) -> String {
-    format!("Question or topic: {question}")
+    include_str!("../prompts/suggest_user.md")
+        .trim_end()
+        .replace("{question}", question)
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -94,5 +99,14 @@ mod tests {
     fn test_parse_suggestions_rejects_missing_array() {
         assert!(parse_suggestions("no json here at all").is_err());
         assert!(parse_suggestions(r#"{"wrong": []}"#).is_err());
+    }
+
+    #[test]
+    fn user_prompt_templates_render_as_before() {
+        assert_eq!(lesson_user_prompt("SPI"), "Teach me this topic: SPI");
+        assert_eq!(
+            suggest_user_prompt("Why DMA?"),
+            "Question or topic: Why DMA?"
+        );
     }
 }

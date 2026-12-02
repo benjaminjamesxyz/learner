@@ -132,10 +132,17 @@ push/PR.
 Both axes are registries — one entry per item, nothing else to touch:
 
 - **Learning domain** — add `src/domain_content/<name>.rs` exposing
-  `LESSON_SYSTEM_PROMPT`, `SUGGEST_SYSTEM_PROMPT`, `TUTOR_PROMPT` and `TOPICS`,
-  then add one variant to `Domain` in `src/state.rs` (and `Domain::ALL`) and one
-  entry in `src/domains.rs`. A test fails if an entry is incomplete or its
+  `LESSON_SYSTEM_PROMPT`, `SUGGEST_SYSTEM_PROMPT`, `TUTOR_PROMPT` (each an
+  `include_str!` of a file under `prompts/domains/<id>/`) and `TOPICS`, then add
+  one variant to `Domain` in `src/state.rs` (and `Domain::ALL`) and one entry
+  in `src/domains.rs`. A test fails if an entry is incomplete or its
   persistence key drifts from its serde name.
+- **Prompts** — all system prompts and prompt templates are plain text files
+  under `prompts/`, embedded at compile time with `include_str!`: the 24
+  per-domain system prompts, plus the `lesson_user`, `suggest_user` and
+  `tutor_context` templates (`{placeholder}` syntax). Edit the files; no Rust
+  quoting to fight. The only prompt text still in Rust is the short
+  `TopicCard.prompt` of each core-curriculum card in `domain_content/*.rs`.
 - **AI provider** — add one `ProviderDef` to `PROVIDERS` in `src/ai.rs`. The
   settings panel, request dispatch, model sanitisation and error hints all
   follow from it. OpenAI-compatible servers need only an id, endpoint, model
