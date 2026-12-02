@@ -19,7 +19,7 @@ futures-util = "0.3"
 tokio = { version = "1", features = ["full"] }
 pulldown-cmark = "0.12"
 dirs = "5"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 
 [profile.release]
 opt-level = 3

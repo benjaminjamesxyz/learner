@@ -36,9 +36,9 @@ jobs:
           cp -r assets dist/learner-${GITHUB_REF_NAME}/assets
           cp install-linux.sh README.md LICENSE THIRD_PARTY_LICENSES.md \
                 dist/learner-${GITHUB_REF_NAME}/
-          tar -czf learner-${GITHUB_REF_NAME}-x86_64-linux.tar.gz -C dist .
-          sha256sum learner-${GITHUB_REF_NAME}-x86_64-linux.tar.gz \
-                > learner-${GITHUB_REF_NAME}-x86_64-linux.tar.gz.sha256
+          tar -czf learner-${{ github.ref_name }}-x86_64-linux.tar.gz -C dist .
+          sha256sum learner-${{ github.ref_name }}-x86_64-linux.tar.gz \
+                > learner-${{ github.ref_name }}-x86_64-linux.tar.gz.sha256
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
@@ -59,8 +59,8 @@ jobs:
             ./install-linux.sh
             ```
           files: |
-            learner-${GITHUB_REF_NAME}-x86_64-linux.tar.gz
-            learner-${GITHUB_REF_NAME}-x86_64-linux.tar.gz.sha256
+            learner-${{ github.ref_name }}-x86_64-linux.tar.gz
+            learner-${{ github.ref_name }}-x86_64-linux.tar.gz.sha256
             LICENSE
             THIRD_PARTY_LICENSES.md
 
@@ -104,7 +104,8 @@ jobs:
           install -m755 target/release/learner AppDir/usr/bin/learner
           # heredoc above is indented to sit inside the YAML block; strip it
           sed -i 's/^[[:space:]]*//' AppDir/usr/share/applications/learner.desktop
-          install -Dm644 LICENSE THIRD_PARTY_LICENSES.md \
+          mkdir -p AppDir/usr/share/doc/learner \
+          && install -m644 LICENSE THIRD_PARTY_LICENSES.md \
                 AppDir/usr/share/doc/learner/
       - name: Build AppImage
         env:
@@ -112,11 +113,11 @@ jobs:
         run: |
           pip3 install --user appimage-builder 'packaging<22'  # >=22 drops LegacyVersion: breaks on '1.21.1ubuntu2'
           ~/.local/bin/appimage-builder --recipe AppImageBuilder.yml --skip-test
-          sha256sum learner-${GITHUB_REF_NAME}-x86_64.AppImage \
-                > learner-${GITHUB_REF_NAME}-x86_64.AppImage.sha256
+          sha256sum learner-${{ github.ref_name }}-x86_64.AppImage \
+                > learner-${{ github.ref_name }}-x86_64.AppImage.sha256
       - name: Attach AppImage to release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            learner-${GITHUB_REF_NAME}-x86_64.AppImage
-            learner-${GITHUB_REF_NAME}-x86_64.AppImage.sha256
+            learner-${{ github.ref_name }}-x86_64.AppImage
+            learner-${{ github.ref_name }}-x86_64.AppImage.sha256
