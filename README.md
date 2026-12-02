@@ -38,16 +38,27 @@ Download `learner-v*-x86_64-linux.tar.gz` from
 
 ```bash
 tar xzf learner-v*-x86_64-linux.tar.gz
-cd dist/learner-v*
+cd learner-v*
 ./install-linux.sh
 ```
 
 Installs to `~/.local`: binary, hicolor icons, and a `.desktop` launcher.
 
+### Arch Linux — native package (`pacman`)
+
+Build a system package from the release tarball, checksum-verified against the
+release (no AUR needed):
+
+```bash
+curl -O https://raw.githubusercontent.com/benjaminjamesxyz/learner/master/packaging/arch/PKGBUILD
+makepkg -si
+```
+
+
 ### From source
 
 Prereqs: Rust toolchain, `webkit2gtk-4.1`, `libxdo`, `libayatana-appindicator3`,
-`librsvg` (on Arch: `webkit2gtk-4.1`, `xdo`, `libayatana-appindicator`, `librsvg`).
+`librsvg` (on Arch: `webkit2gtk-4.1`, `xdotool`, `libayatana-appindicator`, `librsvg`).
 
 ```bash
 ./install-linux.sh   # builds release and installs

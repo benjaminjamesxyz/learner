@@ -55,7 +55,7 @@ jobs:
             **Tarball** (install to `~/.local`):
             ```
             tar xzf learner-${{ github.ref_name }}-x86_64-linux.tar.gz
-            cd dist/learner-${{ github.ref_name }}
+            cd learner-${{ github.ref_name }}
             ./install-linux.sh
             ```
           files: |
