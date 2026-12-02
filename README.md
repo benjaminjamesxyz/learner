@@ -1,0 +1,65 @@
+# Embedded Systems Learner (desktop)
+
+A Dioxus 0.7 desktop app (Linux) that teaches embedded systems fundamentals: lessons
+(from GPIO and interrupts to RTOS and low-power design) with quizzes, flashcards,
+progress tracking, and an AI tutor that sees the current lesson.
+
+Two learning domains ship behind one UI: on first launch you pick
+**Embedded Systems** or **Systems Design & Architecture** (switchable from the
+sidebar). Each domain keeps its own lesson library, core curriculum, generation
+prompt, and AI-tutor persona.
+
+## Install
+
+### From a release
+
+Download `embedded-systems-learner-v*-x86_64-linux.tar.gz` from
+[Releases](../../releases), then:
+
+```bash
+tar xzf embedded-systems-learner-v*-x86_64-linux.tar.gz
+cd dist/embedded-systems-learner-v*
+./install-linux.sh
+```
+
+Installs to `~/.local`: binary, hicolor icons, and a `.desktop` launcher.
+
+### From source
+
+Prereqs: Rust toolchain, `webkit2gtk-4.1`, `libxdo`, `libayatana-appindicator3`,
+`librsvg` (on Arch: `webkit2gtk-4.1`, `xdo`, `libayatana-appindicator`, `librsvg`).
+
+```bash
+./install-linux.sh   # builds release and installs
+```
+
+## AI tutor setup — Antigravity (Google login)
+
+**If omp is installed and logged into `google-antigravity`, the app needs no
+setup**: it borrows omp's live Antigravity credential read-only from
+`~/.omp/agent/agent.db` (settings shows "Antigravity via omp — no login needed").
+When omp renews its token, the app picks up the new one automatically. Otherwise,
+log in once in the app's settings modal (stored in the app data dir).
+
+## Data
+
+SQLite database and state live in `~/.local/share/com.simson.embedded-learner` on
+Linux. `ESL_DATA_DIR` overrides the whole dir; `EMBEDDED_LEARNER_DB_PATH` overrides
+the database path.
+
+## Development
+
+```bash
+cargo build           # debug build
+dx serve              # hot-reload dev server (Dioxus CLI)
+cargo test            # unit tests (no network, no real library touched)
+```
+
+CI runs `cargo fmt --check` and `cargo clippy -D warnings` on every push/PR.
+Pushing a `v*` tag equal to the `Cargo.toml` version triggers a release build and
+GitHub Release with a packaged tarball.
+
+## Note on Wayland
+
+If the window freezes on the first frame, launch with
+`WEBKIT_DISABLE_DMABUF_RENDERER=1` (the bundled `.desktop` launcher already sets it).
