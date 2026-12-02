@@ -124,9 +124,18 @@ dx serve              # hot-reload dev server (Dioxus CLI)
 cargo test            # unit tests (no network, no real library touched)
 ```
 
-CI runs `cargo fmt --check` and `cargo clippy -D warnings` on every push/PR.
-Pushing a `v*` tag equal to the `Cargo.toml` version triggers a release build and
-GitHub Release with a packaged tarball.
+CI runs `cargo fmt --check`, `cargo clippy -D warnings` and `cargo audit` on every
+push/PR.
+
+### Cutting a release
+
+1. Bump `version` in `Cargo.toml` and `Dioxus.toml`.
+2. Update `pkgver` and the tarball `sha256sums` in `packaging/arch/PKGBUILD`, then
+   regenerate `.SRCINFO` (`makepkg --printsrcinfo > .SRCINFO`).
+3. Tag and push: `git tag -a vX.Y.Z && git push origin master vX.Y.Z`. The tag must
+   equal the `Cargo.toml` version; the workflow builds the tarball and AppImage,
+   attaches `.sha256` siblings and the license files to the GitHub Release.
+4. If the package is on the AUR, update it with the same `PKGBUILD`.
 
 ## Note on Wayland
 

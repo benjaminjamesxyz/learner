@@ -1,4 +1,5 @@
 # Maintainer: Benjamin James <github@benjaminjames.xyz>
+# AUR-ready: keep .SRCINFO in sync (makepkg --printsrcinfo > .SRCINFO).
 # Binary package built from the official release tarball.
 # Until this is in the AUR, build and install it locally:
 #   curl -O https://raw.githubusercontent.com/benjaminjamesxyz/learner/master/packaging/arch/PKGBUILD

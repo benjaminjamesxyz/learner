@@ -1,0 +1,18 @@
+pkgbase = learner-bin
+	pkgdesc = Multi-domain learning app: AI-generated lessons, quizzes, flashcards and a tutor
+	pkgver = 0.1.2
+	pkgrel = 1
+	url = https://github.com/benjaminjamesxyz/learner
+	arch = x86_64
+	license = GPL-2.0-only
+	depends = webkit2gtk-4.1
+	depends = gtk3
+	depends = libayatana-appindicator
+	depends = xdotool
+	depends = hicolor-icon-theme
+	provides = learner
+	conflicts = learner
+	source = https://github.com/benjaminjamesxyz/learner/releases/download/v0.1.2/learner-v0.1.2-x86_64-linux.tar.gz
+	sha256sums = dc7419503ad75eaeec3f21167a5edabc90e13d9cc2cc40004480a2997e73b477
+
+pkgname = learner-bin
