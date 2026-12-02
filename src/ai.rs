@@ -137,7 +137,7 @@ fn omp_antigravity_creds() -> Option<Credentials> {
     let row: Option<String> = db
         .query_row(
             "select data from auth_credentials \
-             where provider = 'google-antigravity' and disabled_cause is null \
+             where provider in ('google-antigravity', 'antigravity-cli') and disabled_cause is null \
              order by updated_at desc limit 1",
             [],
             |r| r.get(0),
