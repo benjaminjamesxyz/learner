@@ -242,10 +242,13 @@ pub struct StoredState {
 }
 
 pub fn app_data_dir() -> PathBuf {
-    // ESL_DATA_DIR wins everywhere (useful for tests and portable setups).
-    if let Ok(dir) = std::env::var("ESL_DATA_DIR") {
-        if !dir.trim().is_empty() {
-            return PathBuf::from(dir);
+    // LEARNER_DATA_DIR wins everywhere (useful for tests and portable setups);
+    // ESL_DATA_DIR kept as a deprecated alias.
+    for var in ["LEARNER_DATA_DIR", "ESL_DATA_DIR"] {
+        if let Ok(dir) = std::env::var(var) {
+            if !dir.trim().is_empty() {
+                return PathBuf::from(dir);
+            }
         }
     }
     // Android: the process cwd is "/" (read-only) — resolve the app's internal
@@ -263,7 +266,15 @@ pub fn app_data_dir() -> PathBuf {
             .map(|h| PathBuf::from(h).join(".local/share"))
     });
     match base {
-        Some(b) => b.join("com.simson.embedded-learner"),
+        Some(b) => {
+            let dir = b.join("com.simson.learner");
+            let old = b.join("com.simson.embedded-learner");
+            // One-time rename: carry pre-rename data (lessons, progress) over.
+            if !dir.exists() && old.exists() {
+                return if fs::rename(&old, &dir).is_ok() { dir } else { old };
+            }
+            dir
+        }
         None => PathBuf::from("data"),
     }
 }

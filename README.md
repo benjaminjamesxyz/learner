@@ -48,9 +48,11 @@ back to the default on startup.
 
 ## Data
 
-SQLite database and state live in `~/.local/share/com.simson.embedded-learner` on
-Linux. `ESL_DATA_DIR` overrides the whole dir; `EMBEDDED_LEARNER_DB_PATH` overrides
-the database path.
+SQLite database and state live in `~/.local/share/com.simson.learner` on Linux.
+Data from before the rename (`com.simson.embedded-learner` /
+`embedded_learner.db`) is migrated automatically on first launch. `LEARNER_DATA_DIR`
+overrides the whole dir; `LEARNER_DB_PATH` overrides the database path (the old
+`ESL_DATA_DIR` / `EMBEDDED_LEARNER_DB_PATH` names still work as aliases).
 
 ## Development
 
