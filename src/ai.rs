@@ -1054,7 +1054,7 @@ mod streaming_tests {
     }
 
     /// Manual probe (ignored by default): hits the real Z.AI endpoint.
-    /// Run: cargo test --manifest-path dioxus-app/Cargo.toml streaming_tests -- --ignored --nocapture
+    /// Run: cargo test --manifest-path Cargo.toml streaming_tests -- --ignored --nocapture
     #[tokio::test]
     #[ignore]
     async fn test_zai_streaming_live() {

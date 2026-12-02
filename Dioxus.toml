@@ -1,7 +1,7 @@
 [application]
 # Z.AI/Antigravity + SQLite-backed embedded systems learner.
-name = "Embedded Systems Learner"
-identifier = "com.simson.embeddedlearner"
+name = "Learner"
+identifier = "com.simson.learner"
 version = "0.1.0"
 
 [web.watcher]

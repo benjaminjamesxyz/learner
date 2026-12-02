@@ -26,7 +26,7 @@ Type=Application
 Version=1.0
 Name=Learner
 GenericName=Multi-domain learning app
-Comment=Learn embedded systems: lessons, diagrams, quizzes, flashcards, AI tutor
+Comment=Learn embedded systems, systems design and more: lessons, quizzes, flashcards, AI tutor
 Exec=env WEBKIT_DISABLE_DMABUF_RENDERER=1 $PREFIX/bin/$NAME
 Icon=$NAME
 Terminal=false

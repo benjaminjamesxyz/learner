@@ -1,4 +1,4 @@
-# Embedded Systems Learner (desktop)
+# Learner (desktop)
 
 A Dioxus 0.7 desktop app (Linux) that teaches embedded systems fundamentals: lessons
 (from GPIO and interrupts to RTOS and low-power design) with quizzes, flashcards,
