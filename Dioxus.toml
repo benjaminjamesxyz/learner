@@ -1,5 +1,5 @@
 [application]
-# Z.AI/Antigravity + SQLite-backed embedded systems learner.
+# Multi-domain learning app (embedded systems, systems design) backed by SQLite and Antigravity/Z.AI AI tutors.
 name = "Learner"
 identifier = "com.benjaminjamesxyz.learner"
 version = "0.1.0"

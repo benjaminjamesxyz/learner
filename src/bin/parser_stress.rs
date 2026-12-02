@@ -9,7 +9,7 @@ use std::time::Instant;
 
 fn main() {
     println!("============================================================");
-    println!("  EMBEDDED SYSTEMS LEARNER - PARSER & AI GENERATION STRESS  ");
+    println!("  LEARNER - PARSER & AI GENERATION STRESS  ");
     println!("============================================================");
 
     let mut total_tests = 0;

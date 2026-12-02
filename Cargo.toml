@@ -31,7 +31,7 @@ jni = "0.21"
 
 [package.metadata.bundle]
 name = "Learner"
-identifier = "io.github.simson.learner"
+identifier = "io.github.benjaminjamesxyz.learner"
 icon = ["assets/icon_16.png", "assets/icon_32.png", "assets/icon_48.png", "assets/icon_64.png", "assets/icon_128.png", "assets/icon_256.png", "assets/icon.png"]
 category = "Education"
 short_description = "Learn embedded systems: lessons, diagrams, quizzes, flashcards, AI tutor"
