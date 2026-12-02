@@ -34,18 +34,16 @@ pub const ZAI_CODING_BASE_URL: &str = "https://api.z.ai/api/coding/paas/v4";
 pub const ZAI_CODING_MODELS: &[&str] = &["glm-5.4", "glm-5.3", "glm-5.3-flash"];
 pub const DEFAULT_ZAI_MODEL: &str = "glm-5.3-flash";
 
-/// Antigravity model ids exactly as `agy models` lists them (checked 2026-12-01, agy 1.5.11,
-/// free account). Gemini 4 Hydrogen is on every plan. Gemini 3.8 Flash is scheduled for
-/// removal (Google announced 2026-11-30) but still served, so it stays selectable. Neon,
-/// Carbon and Argon need Google AI Pro/Ultra and are not listed.
+/// Antigravity model ids exactly as `agy models` lists them (checked 2026-12-02, agy 1.5.11,
+/// free account): Gemini 4 Hydrogen tiers only. Gemini 3.8 Flash was removed from the
+/// catalog on 2026-11-30 as announced; stored selections fall back to the default via
+/// `with_supported_models`. Neon, Carbon and Argon need Google AI Pro/Ultra and are
+/// not listed.
 pub const SUPPORTED_MODELS: &[&str] = &[
     "gemini-4-hydrogen-low",
     "gemini-4-hydrogen-medium",
     "gemini-4-hydrogen-high",
     "gemini-4-hydrogen-xhigh",
-    "gemini-3.8-flash-low",
-    "gemini-3.8-flash-medium",
-    "gemini-3.8-flash-high",
 ];
 
 fn user_agent(model: &str) -> String {
