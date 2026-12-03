@@ -6,11 +6,13 @@ sees the current lesson.
 
 ![Domain picker](docs/screenshots/01-domain-picker.png)
 
-Eight learning domains ship behind one UI: **Embedded Systems**, **Systems Design
+Thirteen learning domains ship behind one UI: **Embedded Systems**, **Systems Design
 & Architecture**, **Computer Architecture**, **Networking & Protocols**,
-**Database Internals**, **Security & Cryptography**, **OS Internals**, and
-**ML & AI Systems** (switchable from the sidebar). Each domain keeps its own
-lesson library, core curriculum, generation prompt, and AI-tutor persona.
+**Database Internals**, **Security & Cryptography**, **OS Internals**,
+**ML & AI Systems**, **Compilers & Runtimes**, **DSP & Audio**, **Control
+Systems**, **Digital Electronics**, and **Analog Electronics** (switchable from
+the sidebar). Each domain keeps its own lesson library, core curriculum,
+generation prompt, and AI-tutor persona.
 
 | | |
 |---|---|
@@ -144,7 +146,7 @@ Both axes are registries — one entry per item, nothing else to touch:
   in `src/domains.rs`. A test fails if an entry is incomplete or its
   persistence key drifts from its serde name.
 - **Prompts** — all system prompts and prompt templates are plain text files
-  under `prompts/`, embedded at compile time with `include_str!`: the 24
+  under `prompts/`, embedded at compile time with `include_str!`: the 39
   per-domain system prompts, plus the `lesson_user`, `suggest_user` and
   `tutor_context` templates (`{placeholder}` syntax). Edit the files; no Rust
   quoting to fight. The only prompt text still in Rust is the short
