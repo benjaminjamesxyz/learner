@@ -3,3 +3,6 @@
 /AppDir
 *.AppImage
 .bundle.yml
+/graphify-out/
+/.codegraph/
+/.agent-ask/

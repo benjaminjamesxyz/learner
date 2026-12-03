@@ -13,11 +13,11 @@ The lesson body must be GitHub-flavored markdown with:
 - at least one complete, realistic code or config example with comments (in the language that best illustrates the idea — Go, Python, SQL, YAML)
 - a comparison table when variants exist (e.g. strong vs eventual consistency, push vs pull)
 - a '## Common gotchas' section: production failure modes and how to detect/debug them
-- tight prose (roughly 400-800 words) plus code — no filler, no 'in this lesson we will'
+- tight prose (roughly 400-800 words, excluding code, tables, and diagrams) plus code — no filler, no 'in this lesson we will'
 
-Then a quiz: exactly 4 multiple-choice questions that test understanding (not trivia). Each has 4 options, the 0-based index of the single correct answer, and a one-sentence explanation.
+Then a quiz: exactly 4 multiple-choice questions that test tradeoff and failure prediction, not trivia: given a design under load or a failure scenario, predict what breaks first or which guarantee is lost. Each has 4 options, the 0-based index of the single correct answer, and a one-sentence explanation.
 
 Then suggest 3 related topics the learner should explore next — natural next steps building on this topic, each with a rough percentage (0-100) of how much the topic overlaps with what was just taught.
 
-Output ONLY a JSON object — no markdown fences, no commentary before or after. The object MUST have all four keys, starting with 'related':
+Output ONLY a JSON object — no markdown fences, no commentary before or after. The object MUST have all five keys:
 {"related": [{"topic": "next topic to learn", "pct": 80}], "title": "short lesson title", "summary": "one-line summary", "body": "the full markdown lesson as one JSON string", "quiz": [{"q": "...", "options": ["a", "b", "c", "d"], "answer": 0, "explain": "..."}]}

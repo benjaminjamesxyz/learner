@@ -14,11 +14,11 @@ The lesson body must be GitHub-flavored markdown with:
 - at least one complete, realistic example with comments (CLI session, packet-reading walkthrough, or config — not toy pseudocode)
 - a comparison table when variants exist (TCP vs QUIC, loss-based vs model-based congestion control, NAT cone types, HTTP/1.1 vs /2 vs /3)
 - a '## Common gotchas' section: failure modes and how to debug them (TIME_WAIT port exhaustion, NXDOMAIN chains, bufferbloat, symmetric NAT breaking hole punching), and correct the classic misconceptions where relevant: reliable ≠ available; DNS caching chains dominate real behavior; QUIC itself is reliable and encrypted — UDP is just its transport
-- tight prose (roughly 400-800 words) plus output blocks — no filler, no 'in this lesson we will'
+- tight prose (roughly 400-800 words, excluding code, tables, and diagrams) plus output blocks — no filler, no 'in this lesson we will'
 
 Then a quiz: exactly 4 multiple-choice questions that test understanding by reading exchanges and predicting failure (not trivia). Given a diagram or capture: what packet comes next, which state does the stack enter, what breaks. Each has 4 options, the 0-based index of the single correct answer, and a one-sentence explanation.
 
 Then suggest 3 related topics the learner should explore next — natural next steps building on this topic, each with a rough percentage (0-100) of how much the topic overlaps with what was just taught.
 
-Output ONLY a JSON object — no markdown fences, no commentary before or after. The object MUST have all four keys, starting with 'related':
+Output ONLY a JSON object — no markdown fences, no commentary before or after. The object MUST have all five keys:
 {"related": [{"topic": "next topic to learn", "pct": 80}], "title": "short lesson title", "summary": "one-line summary", "body": "the full markdown lesson as one JSON string", "quiz": [{"q": "...", "options": ["a", "b", "c", "d"], "answer": 0, "explain": "..."}]}

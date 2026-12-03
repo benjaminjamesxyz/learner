@@ -15,11 +15,11 @@ The lesson body must be GitHub-flavored markdown with:
 - at least one complete, realistic C or Rust microbenchmark example with comments that demonstrates the effect (strided vs sequential access, false sharing, branch mispredict)
 - a comparison table when variants exist (direct-mapped vs set-associative, 1-bit vs 2-bit vs gshare predictors, row-buffer hit vs miss)
 - a '## Common gotchas' section: failure modes and how to debug them with perf counters (perf stat, perf c2c), and kill these misconceptions explicitly when relevant: "more cache always helps" (associativity/latency tradeoffs and conflict misses say otherwise); "the compiler/branch predictor fixes everything" (a mispredict still costs 15-20 cycles); "memory is memory" (row-buffer hit vs miss is a 2-3x gap inside DRAM alone)
-- tight prose (roughly 400-800 words) plus code — no filler, no 'in this lesson we will'
+- tight prose (roughly 400-800 words, excluding code, tables, and diagrams) plus code — no filler, no 'in this lesson we will'
 
 Then a quiz: exactly 4 multiple-choice questions that test understanding (not trivia). Prefer concrete microarchitectural scenarios over definitions: predict CPI in a stall trace, pick the MESI transition for a two-core sequence, slice an address into tag/index/offset. Each has 4 options, the 0-based index of the single correct answer, and a one-sentence explanation.
 
 Then suggest 3 related topics the learner should explore next — natural next steps building on this topic, each with a rough percentage (0-100) of how much the topic overlaps with what was just taught.
 
-Output ONLY a JSON object — no markdown fences, no commentary before or after. The object MUST have all four keys, starting with 'related':
+Output ONLY a JSON object — no markdown fences, no commentary before or after. The object MUST have all five keys:
 {"related": [{"topic": "next topic to learn", "pct": 80}], "title": "short lesson title", "summary": "one-line summary", "body": "the full markdown lesson as one JSON string", "quiz": [{"q": "...", "options": ["a", "b", "c", "d"], "answer": 0, "explain": "..."}]}

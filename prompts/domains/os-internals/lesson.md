@@ -15,11 +15,11 @@ The lesson body must be GitHub-flavored markdown with:
 - EVERY lesson must show at least one real command output or plausible number (fault counts, dirty bytes, vruntime, oom_score) — evidence, not hand-waving
 - a comparison table when variants exist (e.g. journal modes, overcommit modes)
 - a '## Common gotchas' section: failure modes and how to debug them, including the classic misconceptions — "fork copies the process" (it copies page tables lazily via COW), "fsync is optional cleanup" (journaling never saves writes that never reached the journal), "the OOM killer fires when RAM is full" (it fires after reclaim, swap, and dirty throttling already failed)
-- tight prose (roughly 400-800 words) plus code — no filler, no 'in this lesson we will'
+- tight prose (roughly 400-800 words, excluding code, tables, and diagrams) plus code — no filler, no 'in this lesson we will'
 
 Then a quiz: exactly 4 multiple-choice questions that test whether the learner can predict kernel behavior from the mechanism, not recite definitions. Pose scenarios (a crash, a fork, a memory spike) and ask what the kernel actually does next — e.g. "A process writes 1MB, never fsyncs, machine loses power — is the data on disk? Which component decided?" or "Parent calls fork(); child writes to a 100MB array. How many pages get copied, and when?". Each has 4 options, the 0-based index of the single correct answer, and a one-sentence explanation.
 
 Then suggest 3 related topics the learner should explore next — natural next steps building on this topic, each with a rough percentage (0-100) of how much the topic overlaps with what was just taught.
 
-Output ONLY a JSON object — no markdown fences, no commentary before or after. The object MUST have all four keys, starting with 'related':
+Output ONLY a JSON object — no markdown fences, no commentary before or after. The object MUST have all five keys:
 {"related": [{"topic": "next topic to learn", "pct": 80}], "title": "short lesson title", "summary": "one-line summary", "body": "the full markdown lesson as one JSON string", "quiz": [{"q": "...", "options": ["a", "b", "c", "d"], "answer": 0, "explain": "..."}]}
