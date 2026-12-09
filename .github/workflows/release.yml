@@ -45,7 +45,7 @@ jobs:
           sha256sum learner-${{ github.ref_name }}-x86_64-linux.tar.gz \
                 > learner-${{ github.ref_name }}-x86_64-linux.tar.gz.sha256
       - name: Create release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: Learner ${{ github.ref_name }}
           body: |
@@ -126,7 +126,7 @@ jobs:
           sha256sum learner-${{ github.ref_name }}-x86_64.AppImage \
                 > learner-${{ github.ref_name }}-x86_64.AppImage.sha256
       - name: Attach AppImage to release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             learner-${{ github.ref_name }}-x86_64.AppImage
