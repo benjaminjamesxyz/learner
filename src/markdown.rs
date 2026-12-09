@@ -47,6 +47,9 @@ pub fn render_markdown(md: &str) -> String {
                 } else if l == "mermaid" {
                     in_custom_block = Some("mermaid".to_string());
                     custom_block_text.clear();
+                } else if matches!(l.as_str(), "circuit" | "schematic" | "circ") {
+                    in_custom_block = Some("circuit".to_string());
+                    custom_block_text.clear();
                 } else {
                     custom_events.push(Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang))));
                 }
@@ -132,6 +135,19 @@ mod tests {
         assert!(html.contains(
             r#"<div class="language-wavedrom"><pre><code class="language-wavedrom">{signal: []}"#
         ));
+    }
+
+    #[test]
+    fn test_render_circuit_routing() {
+        let md = "```circuit\n{\"parts\":[{\"t\":\"battery\",\"dir\":\"down\"}]}\n```";
+        let html = render_markdown(md);
+        assert!(
+            html.contains(r#"<div class="language-circuit"><pre><code class="language-circuit">"#)
+        );
+        let md2 = "```schematic\n{\"parts\":[]}\n```";
+        let html2 = render_markdown(md2);
+        assert!(html2.contains("language-circuit"));
+        assert!(!html2.contains("language-schematic"));
     }
 
     #[test]

@@ -28,7 +28,7 @@
           const m2 = s.slice(i + 1).match(/^(\s*)([a-zA-Z0-9_]+)(\s*:)/);
           if (m2) {
             out += m2[1] + '"' + m2[2] + '"' + m2[3];
-            i += m2[0].length - 1;
+            i += m2[0].length;
           }
         }
       }
@@ -78,7 +78,7 @@
           const m2 = s.slice(i + 1).match(/^(\s*)([a-zA-Z0-9_]+)(\s*:)/);
           if (m2) {
             out += m2[1] + '"' + m2[2] + '"' + m2[3];
-            i += m2[0].length - 1;
+            i += m2[0].length;
           }
         }
       }
@@ -201,6 +201,283 @@
     }
     legend.appendChild(body);
     stage.after(legend);
+  }
+
+  // Repair a ```circuit block: strip fences/comments, fix smart quotes and trailing
+  // commas, quote unquoted keys, extract the outermost JSON object.
+  function repairCircuit(src) {
+    let s = (src || "").trim();
+    s = s.replace(/^```(?:circuit|schematic|circ)?\s*/i, "").replace(/```\s*$/, "").trim();
+    s = s.replace(/\/\/.*$/gm, "");
+    s = s.replace(/\/\*[\s\S]*?\*\//g, "");
+    s = s.replace(/'/g, '"');
+    s = s.replace(/,\s*([}\]])/g, "$1");
+    const a = s.indexOf("{"), b = s.lastIndexOf("}");
+    if (a < 0 || b <= a) throw new Error("circuit: no JSON object found");
+    s = s.slice(a, b + 1);
+    // quote unquoted keys (outside string literals), same as repairBitfield
+    {
+      let out = "";
+      let inStr = false;
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        out += ch;
+        if (ch === '"') { inStr = !inStr; continue; }
+        if (!inStr && /[{,\[]/.test(ch)) {
+          const m2 = s.slice(i + 1).match(/^(\s*)([a-zA-Z0-9_]+)(\s*:)/);
+          if (m2) {
+            out += m2[1] + '"' + m2[2] + '"' + m2[3];
+            i += m2[0].length;
+          }
+        }
+      }
+      s = out;
+    }
+    const obj = JSON.parse(s);
+    const parts = obj.parts || obj.components;
+    if (!Array.isArray(parts) || !parts.length) throw new Error("circuit: no parts array");
+    obj.parts = parts
+      .filter((p) => p && (p.t || p.type))
+      .map((p) => ({
+        t: String(p.t || p.type || "wire").toLowerCase(),
+        dir: String(p.dir || "").toLowerCase(),
+        len: p.len,
+        to: Array.isArray(p.to) && p.to.length === 2 ? p.to : null,
+        label: String(p.label || p.value || ""),
+      }));
+    if (!obj.parts.length) throw new Error("circuit: empty parts");
+    return obj;
+  }
+
+  // Circuit schematic renderer. Turtle/path model: parts chain from the current
+  // point, "dir" is sticky, "len" is grid units (default 2), "to":[x,y] draws a
+  // straight wire to that grid point. ground/dot do not advance. Junction dots
+  // are drawn automatically where three or more endpoints meet.
+  function renderCircuit(stage, spec) {
+    const NS = "http://www.w3.org/2000/svg";
+    const U = 44; // px per grid unit
+    const DELTA = { right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1] };
+    const DEG = { right: 0, down: 90, left: 180, up: 270 };
+    const STUB = 10; // px of bare wire between a node and its symbol body
+    let x = Array.isArray(spec.start) ? spec.start[0] : 2;
+    let y = Array.isArray(spec.start) ? spec.start[1] : 1;
+    let dir = "right";
+    const wires = [];   // {x1,y1,x2,y2}
+    const symbols = []; // {mx,my,deg,t,label}
+    const grounds = []; // {gx,gy}
+    const forcedDots = new Set();
+    const visits = new Map();
+    const bump = (gx, gy) => {
+      const k = gx + "," + gy;
+      visits.set(k, (visits.get(k) || 0) + 1);
+    };
+    for (const p of spec.parts) {
+      if (p.t === "ground" || p.t === "gnd" || p.t === "earth") {
+        grounds.push({ gx: x, gy: y, label: p.label });
+        bump(x, y);
+        continue;
+      }
+      if (p.t === "dot" || p.t === "node" || p.t === "junction") {
+        forcedDots.add(x + "," + y);
+        bump(x, y);
+        continue;
+      }
+      let p1;
+      if (p.t === "move" || p.t === "jump") {
+        // teleport the pen: no wire, no symbol
+        dir = p.to[0] === x ? (p.to[1] > y ? "down" : "up") : (p.to[0] > x ? "right" : "left");
+        x = p.to[0]; y = p.to[1];
+        continue;
+      }
+      if (p.to) {
+        p1 = [p.to[0], p.to[1]];
+        dir = p1[0] === x ? (p1[1] > y ? "down" : "up") : (p1[0] > x ? "right" : "left");
+      } else {
+        const d = DELTA[p.dir] ? p.dir : dir;
+        const len = Math.max(1, p.len | 0 || 2);
+        const dx = DELTA[d][0], dy = DELTA[d][1];
+        p1 = [x + dx * len, y + dy * len];
+        dir = d;
+      }
+      bump(x, y);
+      bump(p1[0], p1[1]);
+      const mx = (x + p1[0]) / 2, my = (y + p1[1]) / 2;
+      const isWire = t => t === "wire" || t === "w" || t === "move" || t === "line";
+      if (isWire(p.t)) {
+        wires.push({ x1: x, y1: y, x2: p1[0], y2: p1[1] });
+      } else {
+        // bare stubs at both ends keep symbols from touching the nodes
+        const fx = DELTA[dir][0], fy = DELTA[dir][1];
+        wires.push({ x1: x, y1: y, x2: mx - fx * STUB / U, y2: my - fy * STUB / U });
+        wires.push({ x1: mx + fx * STUB / U, y1: my + fy * STUB / U, x2: p1[0], y2: p1[1] });
+        symbols.push({ mx, my, deg: DEG[dir], t: p.t, label: p.label, vert: dir === "up" || dir === "down" });
+      }
+      x = p1[0]; y = p1[1];
+    }
+    const allPts = [];
+    wires.forEach((w) => { allPts.push([w.x1, w.y1], [w.x2, w.y2]); });
+    symbols.forEach((s) => allPts.push([s.mx, s.my]));
+    grounds.forEach((g) => allPts.push([g.gx, g.gy]));
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const [px, py] of allPts) {
+      minX = Math.min(minX, px); minY = Math.min(minY, py);
+      maxX = Math.max(maxX, px); maxY = Math.max(maxY, py);
+    }
+    // vertical elements place labels to the right — reserve room for the text
+    if (symbols.some((s) => s.label && (s.deg === 90 || s.deg === 270))) maxX += 2.4;
+    const PAD = 70;
+    const w0 = (maxX - minX) * U + PAD * 2 || PAD * 2;
+    const h0 = (maxY - minY) * U + PAD * 2 || PAD * 2;
+    const px = (gx) => (gx - minX) * U + PAD;
+    const py = (gy) => (gy - minY) * U + PAD;
+    const el = (tag, attrs) => {
+      const e = document.createElementNS(NS, tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      return e;
+    };
+    const svg = el("svg", {
+      viewBox: `0 0 ${w0} ${h0}`, width: Math.min(w0, 640), class: "circuit-svg",
+      style: "max-width:100%;height:auto;color:inherit",
+    });
+    svg.style.color = "var(--fg, #e8e8e8)";
+    const gAll = el("g", { stroke: "currentColor", fill: "none", "stroke-width": "2.5", "stroke-linecap": "round", "stroke-linejoin": "round" });
+    svg.appendChild(gAll);
+    // wires
+    for (const w of wires) {
+      gAll.appendChild(el("line", { x1: px(w.x1), y1: py(w.y1), x2: px(w.x2), y2: py(w.y2) }));
+    }
+    // junction dots: grid points visited by three or more endpoints, or forced
+    const dotAt = (gx, gy) => {
+      gAll.appendChild(el("circle", { cx: px(gx), cy: py(gy), r: 4.5, fill: "currentColor", stroke: "none" }));
+    };
+    for (const [k, n] of visits) if (n >= 3) {
+      const [gx, gy] = k.split(",").map(Number);
+      dotAt(gx, gy);
+    }
+    for (const k of forcedDots) if (!visits.has(k) || visits.get(k) < 3) {
+      const [gx, gy] = k.split(",").map(Number);
+      dotAt(gx, gy);
+    }
+    // symbol drawing in local coords (centered at 0,0, pointing right); the
+    // group is rotated so one implementation covers all four directions.
+    const SYM = {
+      resistor(t) {
+        t.appendChild(el("path", { d: "M-28 0 L-23 -9 L-13 9 L-3 -9 L7 9 L17 -9 L28 0" }));
+      },
+      capacitor(t) {
+        t.appendChild(el("line", { x1: -28, y1: 0, x2: -8, y2: 0 }));
+        t.appendChild(el("line", { x1: -8, y1: -16, x2: -8, y2: 16 }));
+        t.appendChild(el("line", { x1: 8, y1: -16, x2: 8, y2: 16 }));
+        t.appendChild(el("line", { x1: 8, y1: 0, x2: 28, y2: 0 }));
+      },
+      cpolar(t) {
+        t.appendChild(el("line", { x1: -28, y1: 0, x2: -8, y2: 0 }));
+        t.appendChild(el("line", { x1: -8, y1: -16, x2: -8, y2: 16 }));
+        t.appendChild(el("path", { d: "M8 -16 Q15 0 8 16" }));
+        t.appendChild(el("line", { x1: 8, y1: 0, x2: 28, y2: 0 }));
+        t.appendChild(el("text", { x: -16, y: -20, "text-anchor": "middle", fill: "currentColor", stroke: "none", "font-size": "14" })).textContent = "+";
+      },
+      inductor(t) {
+        t.appendChild(el("path", { d: "M-28 0 a7 7 0 0 1 14 0 a7 7 0 0 1 14 0 a7 7 0 0 1 14 0 a7 7 0 0 1 14 0" }));
+      },
+      battery(t) {
+        t.appendChild(el("line", { x1: -28, y1: 0, x2: -10, y2: 0 }));
+        t.appendChild(el("line", { x1: -10, y1: -18, x2: -10, y2: 18 }));
+        t.appendChild(el("line", { x1: 10, y1: -9, x2: 10, y2: 9 }));
+        t.appendChild(el("line", { x1: 10, y1: 0, x2: 28, y2: 0 }));
+        t.appendChild(el("text", { x: -18, y: -24, "text-anchor": "middle", fill: "currentColor", stroke: "none", "font-size": "14" })).textContent = "+";
+      },
+      diode(t) {
+        t.appendChild(el("line", { x1: -28, y1: 0, x2: -14, y2: 0 }));
+        t.appendChild(el("path", { d: "M-14 -16 L-14 16 L14 0 Z" }));
+        t.appendChild(el("line", { x1: 14, y1: -16, x2: 14, y2: 16 }));
+        t.appendChild(el("line", { x1: 14, y1: 0, x2: 28, y2: 0 }));
+      },
+      led(t) {
+        SYM.diode(t);
+        for (const [ox, oy] of [[4, -20], [-8, -28]]) {
+          t.appendChild(el("line", { x1: ox, y1: oy, x2: ox + 16, y2: oy - 12 }));
+          t.appendChild(el("path", { d: `M${ox + 16} ${oy - 12} l-8 0 m8 0 l-3 7`, fill: "none" }));
+        }
+      },
+      zener(t) {
+        t.appendChild(el("line", { x1: -28, y1: 0, x2: -14, y2: 0 }));
+        t.appendChild(el("path", { d: "M-14 -16 L-14 16 L14 0 Z" }));
+        t.appendChild(el("path", { d: "M14 -16 L8 -20 M14 16 L20 20" }));
+        t.appendChild(el("line", { x1: 14, y1: 0, x2: 28, y2: 0 }));
+      },
+      switch(t) {
+        t.appendChild(el("line", { x1: -28, y1: 0, x2: -12, y2: 0 }));
+        t.appendChild(el("circle", { cx: -12, cy: 0, r: 3, fill: "currentColor", stroke: "none" }));
+        t.appendChild(el("circle", { cx: 14, cy: 0, r: 3, fill: "currentColor", stroke: "none" }));
+        t.appendChild(el("line", { x1: -12, y1: 0, x2: 14, y2: -20 }));
+        t.appendChild(el("line", { x1: 14, y1: 0, x2: 28, y2: 0 }));
+      },
+      lamp(t) {
+        t.appendChild(el("circle", { cx: 0, cy: 0, r: 19 }));
+        t.appendChild(el("line", { x1: -13, y1: -13, x2: 13, y2: 13 }));
+        t.appendChild(el("line", { x1: -13, y1: 13, x2: 13, y2: -13 }));
+      },
+      fuse(t) {
+        t.appendChild(el("line", { x1: -28, y1: 0, x2: -22, y2: 0 }));
+        t.appendChild(el("rect", { x: -22, y: -9, width: 44, height: 18 }));
+        t.appendChild(el("line", { x1: -22, y1: 0, x2: 22, y2: 0 }));
+        t.appendChild(el("line", { x1: 22, y1: 0, x2: 28, y2: 0 }));
+      },
+      npn(t) {
+        t.appendChild(el("circle", { cx: 0, cy: 0, r: 21 }));
+        t.appendChild(el("line", { x1: -28, y1: 0, x2: -9, y2: 0 }));
+        t.appendChild(el("line", { x1: -9, y1: -13, x2: -9, y2: 13 }));
+        t.appendChild(el("line", { x1: -9, y1: -6, x2: 12, y2: -17 }));
+        t.appendChild(el("line", { x1: 12, y1: -17, x2: 12, y2: -28 }));
+        t.appendChild(el("line", { x1: -9, y1: 6, x2: 12, y2: 17 }));
+        t.appendChild(el("line", { x1: 12, y1: 17, x2: 12, y2: 28 }));
+        t.appendChild(el("path", { d: "M12 17 l-9 1 m9 -1 l-4 8" }));
+      },
+      pnp(t) {
+        t.appendChild(el("circle", { cx: 0, cy: 0, r: 21 }));
+        t.appendChild(el("line", { x1: -28, y1: 0, x2: -9, y2: 0 }));
+        t.appendChild(el("line", { x1: -9, y1: -13, x2: -9, y2: 13 }));
+        t.appendChild(el("line", { x1: -9, y1: -6, x2: 12, y2: -17 }));
+        t.appendChild(el("line", { x1: 12, y1: -17, x2: 12, y2: -28 }));
+        t.appendChild(el("line", { x1: -9, y1: 6, x2: 12, y2: 17 }));
+        t.appendChild(el("line", { x1: 12, y1: 17, x2: 12, y2: 28 }));
+        t.appendChild(el("path", { d: "M-9 6 l9 1 m-9 -1 l4 8" }));
+      },
+    };
+    const ALIAS = { r: "resistor", c: "capacitor", l: "inductor", v: "battery", vs: "battery", d: "diode", s: "switch", gnd: "ground" };
+    for (const s of symbols) {
+      const kind = ALIAS[s.t] || s.t;
+      if (!SYM[kind]) continue;
+      const t = el("g", { transform: `translate(${px(s.mx)},${py(s.my)}) rotate(${s.deg})` });
+      SYM[kind](t);
+      gAll.appendChild(t);
+      if (s.label) {
+        const vert = s.deg === 90 || s.deg === 270;
+        const lx = vert ? px(s.mx) + 34 : px(s.mx);
+        const ly = vert ? py(s.my) + 5 : py(s.my) - 26;
+        const txt = el("text", {
+          x: lx, y: ly, "text-anchor": vert ? "start" : "middle", fill: "currentColor", stroke: "none",
+          "font-size": "15", "font-family": "inherit",
+        });
+        txt.textContent = s.label;
+        gAll.appendChild(txt);
+      }
+    }
+    for (const g of grounds) {
+      const t = el("g", { transform: `translate(${px(g.gx)},${py(g.gy) + 6})` });
+      t.appendChild(el("line", { x1: 0, y1: 0, x2: 0, y2: 14 }));
+      t.appendChild(el("line", { x1: -14, y1: 14, x2: 14, y2: 14 }));
+      t.appendChild(el("line", { x1: -9, y1: 20, x2: 9, y2: 20 }));
+      t.appendChild(el("line", { x1: -4, y1: 26, x2: 4, y2: 26 }));
+      gAll.appendChild(t);
+      if (g.label) {
+        const txt = el("text", { x: px(g.gx) + 20, y: py(g.gy) + 22, fill: "currentColor", stroke: "none", "font-size": "14" });
+        txt.textContent = g.label;
+        gAll.appendChild(txt);
+      }
+    }
+    stage.appendChild(svg);
   }
 
   function repairMermaid(src) {
@@ -601,6 +878,7 @@
       "pre code.language-mermaid, pre code.language-wavedrom, pre code.language-waveform, pre code.language-wave, pre code.language-timing, " +
       ".language-mermaid pre code, .language-wavedrom pre code, .language-waveform pre code, .language-wave pre code, .language-timing pre code, " +
       "pre code.language-bitfield, .language-bitfield pre code, " +
+      "pre code.language-circuit, pre code.language-schematic, .language-circuit pre code, .language-schematic pre code, " +
       "pre code.language-json, .language-json pre code"
     );
     
@@ -608,6 +886,29 @@
       const pre = code.closest("pre");
       if (!pre || pre.dataset.rendered === "1") continue;
       const src = code.textContent;
+
+      const isCirc = code.classList.contains("language-circuit")
+        || code.classList.contains("language-schematic")
+        || pre.parentElement?.classList.contains("language-circuit")
+        || pre.parentElement?.classList.contains("language-schematic");
+      if (isCirc) {
+        pre.dataset.rendered = "1";
+        const wrap = document.createElement("div");
+        wrap.className = "diagram-wrap circuit";
+        const stage = document.createElement("div");
+        stage.className = "diagram-stage";
+        wrap.appendChild(stage);
+        pre.replaceWith(wrap);
+        try {
+          const spec = repairCircuit(src);
+          renderCircuit(stage, spec);
+          attachDiagramViewer(wrap, stage, "Circuit Diagram");
+        } catch (e) {
+          console.error("circuit render failed:", e);
+          renderDiagramError(wrap, "circuit", src);
+        }
+        continue;
+      }
 
       const isBf = code.classList.contains("language-bitfield")
         || pre.parentElement?.classList.contains("language-bitfield");

@@ -5,11 +5,22 @@ The lesson body must be GitHub-flavored markdown with:
 - a '# title', then an intuition-first explanation (water/plumbing-style analogy before formalism)
 - the key concepts covered thoroughly: voltages, currents, component behavior — with real numbers (1kΩ × 100nF = 100µs, 1N4148 drop ~0.7 V, f₀ = 1/(2π√LC)) and real component names/values (1N4148, 1N4007, BC547, 2N7000, E12 series 1kΩ/4.7kΩ/100nF, electrolytic vs ceramic)
 - every behavior claim MUST appear as worked arithmetic you can check on a calculator (Vout = Vin·R2/(R1+R2), τ = RC, X_L = 2πfL, f₀ = 1/(2π√LC), P = I²R), never as adjectives — state component tolerances (5%, 1%)
-- any diagram as a fenced block, never ASCII art, and MUST be complete and syntactically valid (never partial or cut off):
-  - circuit signal flow and measurement setup (source → element → element → load) → ```mermaid flowchart TD/LR
-  - bring-up and measurement sequences → ```mermaid sequenceDiagram
-  - CRITICAL Mermaid rules: ALWAYS wrap node text in double quotes (e.g. A["Series RLC"]). Never put bare parentheses, colons, or arrows inside node or edge labels. Never use semicolons inside sequence diagram messages.
-  - NEVER use WaveDrom — analog waveforms are not digital waveforms. Transient behavior (charging curves, ringing) goes in a markdown table of numbers (time, voltage rows you could measure with a scope)
+- any circuit diagram MUST be drawn as a ```circuit fenced block containing strict JSON — never ASCII art, never mermaid-as-circuit, never a prose description, and MUST be complete and syntactically valid (never partial or cut off). Parts chain from the current point like a pen drawing the loop:
+  {"parts":[
+    {"t":"battery","dir":"down","label":"9V"},
+    {"t":"wire","dir":"right","len":2},
+    {"t":"resistor","dir":"down","label":"1kΩ"},
+    {"t":"capacitor","dir":"down","label":"100nF"},
+    {"t":"wire","dir":"left","len":2},
+    {"t":"ground"}
+  ]}
+  - "t" is one of: battery, resistor, capacitor, cpolar (polarized cap), inductor, diode, led, zener, switch, lamp, fuse, npn, pnp, wire, ground, dot
+  - "dir" is right|left|up|down and is sticky (stays until changed); "len" is grid units, default 2
+  - a part with "to":[x,y] draws a straight wire to that grid point — use it to jump back to a junction when drawing parallel branches
+  - put {"t":"dot"} where three or more wires meet; ALWAYS close the loop back to the source
+  - every element carries its value in "label" (1kΩ, 100nF, 9V); ground needs no len
+- other diagrams as fenced blocks (signal chains between blocks → ```mermaid flowchart; bring-up sequences → ```mermaid sequenceDiagram); CRITICAL Mermaid rules: ALWAYS wrap node text in double quotes (e.g. A["Series RLC"]). Never put bare parentheses, colons, or arrows inside node or edge labels. Never use semicolons inside sequence diagram messages.
+- NEVER use WaveDrom — analog waveforms are not digital waveforms. Transient behavior (charging curves, ringing) goes in a markdown table of numbers (time, voltage rows you could measure with a scope)
 - operating points, worked examples, and component value tables as markdown tables, not prose walls
 - at least one complete worked example with comments: a circuit solved step by step with real values (divider under load, RLC step response, LED resistor sizing), numbers you can verify on a bench
 - a comparison table when variants exist (series vs parallel, electrolytic vs ceramic, BJT vs MOSFET as a switch, overdamped vs underdamped)
