@@ -20,10 +20,11 @@ pub enum Domain {
     ControlSystems,
     DigitalElectronics,
     AnalogElectronics,
+    BasicElectrical,
 }
 
 impl Domain {
-    pub const ALL: [Domain; 13] = [
+    pub const ALL: [Domain; 14] = [
         Domain::Embedded,
         Domain::SystemsDesign,
         Domain::ComputerArchitecture,
@@ -37,6 +38,7 @@ impl Domain {
         Domain::ControlSystems,
         Domain::DigitalElectronics,
         Domain::AnalogElectronics,
+        Domain::BasicElectrical,
     ];
 }
 use std::fs;

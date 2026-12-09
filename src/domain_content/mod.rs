@@ -2,6 +2,7 @@
 // Each is wired up by a single entry in `crate::domains::Domain::def`; its prompts
 // live as text files under `prompts/domains/<id>/`, embedded with include_str!.
 pub mod analog_electronics;
+pub mod basic_electrical;
 pub mod compilers;
 pub mod computer_architecture;
 pub mod control_systems;

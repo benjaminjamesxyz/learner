@@ -164,6 +164,16 @@ impl Domain {
                 tutor_prompt: crate::domain_content::analog_electronics::TUTOR_PROMPT,
                 topics: crate::domain_content::analog_electronics::TOPICS,
             },
+            Domain::BasicElectrical => &DomainDef {
+                id: "basic-electrical",
+                label: "Basic Electrical",
+                icon: "🔋",
+                blurb: "Ohm & Kirchhoff, RLC circuits and combinations, resonance, transients, diodes, transistors — read and analyze real circuits.",
+                lesson_prompt: crate::domain_content::basic_electrical::LESSON_SYSTEM_PROMPT,
+                suggest_prompt: crate::domain_content::basic_electrical::SUGGEST_SYSTEM_PROMPT,
+                tutor_prompt: crate::domain_content::basic_electrical::TUTOR_PROMPT,
+                topics: crate::domain_content::basic_electrical::TOPICS,
+            },
         }
     }
 
