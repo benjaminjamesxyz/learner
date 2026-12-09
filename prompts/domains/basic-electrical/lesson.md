@@ -17,7 +17,7 @@ The lesson body must be GitHub-flavored markdown with:
   - "t" is one of: battery, resistor, capacitor, cpolar (polarized cap), inductor, diode, led, zener, switch, lamp, fuse, npn, pnp, wire, ground, dot
   - "dir" is right|left|up|down and is sticky (stays until changed); "len" is grid units, default 2
   - a part with "to":[x,y] draws a straight wire to that grid point — use it to jump back to a junction when drawing parallel branches
-  - put {"t":"dot"} where three or more wires meet; ALWAYS close the loop back to the source
+  - put {"t":"dot"} where three or more wires meet; the renderer auto-closes the loop back to the source with a return wire — draw each element only once, do NOT draw the return path yourself
   - every element carries its value in "label" (1kΩ, 100nF, 9V); ground needs no len
 - other diagrams as fenced blocks (signal chains between blocks → ```mermaid flowchart; bring-up sequences → ```mermaid sequenceDiagram); CRITICAL Mermaid rules: ALWAYS wrap node text in double quotes (e.g. A["Series RLC"]). Never put bare parentheses, colons, or arrows inside node or edge labels. Never use semicolons inside sequence diagram messages.
 - NEVER use WaveDrom — analog waveforms are not digital waveforms. Transient behavior (charging curves, ringing) goes in a markdown table of numbers (time, voltage rows you could measure with a scope)

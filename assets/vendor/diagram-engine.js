@@ -243,7 +243,7 @@
         dir: String(p.dir || "").toLowerCase(),
         len: p.len,
         to: Array.isArray(p.to) && p.to.length === 2 ? p.to : null,
-        label: String(p.label || p.value || ""),
+        label: String(p.label || p.value || "").replace(/^\s*\+\s*/, ""),
       }));
     if (!obj.parts.length) throw new Error("circuit: empty parts");
     return obj;
@@ -259,8 +259,10 @@
     const DELTA = { right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1] };
     const DEG = { right: 0, down: 90, left: 180, up: 270 };
     const STUB = 10; // px of bare wire between a node and its symbol body
-    let x = Array.isArray(spec.start) ? spec.start[0] : 2;
-    let y = Array.isArray(spec.start) ? spec.start[1] : 1;
+    const sx0 = Array.isArray(spec.start) ? spec.start[0] : 2;
+    const sy0 = Array.isArray(spec.start) ? spec.start[1] : 1;
+    let x = sx0;
+    let y = sy0;
     let dir = "right";
     const wires = [];   // {x1,y1,x2,y2}
     const symbols = []; // {mx,my,deg,t,label}
@@ -314,10 +316,25 @@
       }
       x = p1[0]; y = p1[1];
     }
+    // Auto-close: educational circuits are loops. If the path does not return
+    // to its start, route a return wire around the left edge (3 segments) so
+    // the schematic reads as a complete circuit. opt-out: autoClose:false.
+    const unclosed = x !== sx0 || y !== sy0;
+    const returnWires = [];
+    if (unclosed && spec.autoClose !== false) {
+      const allX = [];
+      wires.forEach((w) => { allX.push(w.x1, w.x2); });
+      symbols.forEach((s) => allX.push(s.mx));
+      const railX = Math.min(...allX, sx0) - 2;
+      returnWires.push({ x1: x, y1: y, x2: railX, y2: y });
+      if (y !== sy0) returnWires.push({ x1: railX, y1: y, x2: railX, y2: sy0 });
+      returnWires.push({ x1: railX, y1: sy0, x2: sx0, y2: sy0 });
+    }
     const allPts = [];
     wires.forEach((w) => { allPts.push([w.x1, w.y1], [w.x2, w.y2]); });
     symbols.forEach((s) => allPts.push([s.mx, s.my]));
     grounds.forEach((g) => allPts.push([g.gx, g.gy]));
+    returnWires.forEach((w) => { allPts.push([w.x1, w.y1], [w.x2, w.y2]); });
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const [px, py] of allPts) {
       minX = Math.min(minX, px); minY = Math.min(minY, py);
@@ -342,8 +359,8 @@
     svg.style.color = "var(--fg, #e8e8e8)";
     const gAll = el("g", { stroke: "currentColor", fill: "none", "stroke-width": "2.5", "stroke-linecap": "round", "stroke-linejoin": "round" });
     svg.appendChild(gAll);
-    // wires
-    for (const w of wires) {
+    // wires (path segments + auto-closed return rail)
+    for (const w of [...wires, ...returnWires]) {
       gAll.appendChild(el("line", { x1: px(w.x1), y1: py(w.y1), x2: px(w.x2), y2: py(w.y2) }));
     }
     // junction dots: grid points visited by three or more endpoints, or forced
