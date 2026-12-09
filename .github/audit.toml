@@ -1,0 +1,15 @@
+# cargo-audit config used by CI (rustsec/audit-check) and local `cargo audit`.
+# Ignored advisories are transitive through dioxus 0.7.10 (wry 0.53 -> kuchikiki
+# -> selectors -> phf_codegen 0.8, and tray-icon -> libappindicator -> gtk 0.18);
+# both are fixed in the dioxus 0.8 line, which is alpha-only today. Revisit when
+# dioxus 0.8 goes stable.
+[advisories]
+ignore = [
+    # glib 0.18.5 < 0.20: unsound VariantStrIter. The app never uses that
+    # iterator; the crate arrives only as GTK glue for the tray icon.
+    { id = "RUSTSEC-2024-0429", reason = "transitive via dioxus 0.7 (gtk 0.18); unsound API unused by this app; fix needs dioxus 0.8" },
+    # rand 0.7.3 < 0.8.6: unsound only with a custom logger using rand::rng().
+    # It is a build-dependency of phf_codegen (compile-time code generation),
+    # never shipped in the binary.
+    { id = "RUSTSEC-2026-0097", reason = "transitive build-dep (phf_codegen 0.8 via wry); compile-time only, no runtime exposure; fix needs dioxus 0.8" },
+]
