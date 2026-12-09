@@ -1,0 +1,29 @@
+version: 2
+updates:
+  # Direct Rust dependencies (Cargo.toml). Note: Dependabot does not update
+  # transitive pins in Cargo.lock — run `cargo update` periodically for those;
+  # security advisories in transitive crates are caught by the cargo-audit job.
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      # One PR for minor+patch bumps; majors stay separate for review
+      # (e.g. dioxus 0.8, reqwest 0.14).
+      cargo-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    open-pull-requests-limit: 5
+
+  # Bump the actions used in .github/workflows (checkout, rust-toolchain, ...).
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    open-pull-requests-limit: 5
