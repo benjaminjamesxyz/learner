@@ -1,6 +1,6 @@
 pkgbase = learner-bin
 	pkgdesc = Multi-domain learning app: AI-generated lessons, quizzes, flashcards and a tutor
-	pkgver = 0.3.0
+	pkgver = 0.3.1
 	pkgrel = 1
 	url = https://github.com/benjaminjamesxyz/learner
 	arch = x86_64
@@ -12,7 +12,7 @@ pkgbase = learner-bin
 	depends = hicolor-icon-theme
 	provides = learner
 	conflicts = learner
-	source = https://github.com/benjaminjamesxyz/learner/releases/download/v0.3.0/learner-v0.3.0-x86_64-linux.tar.gz
+	source = https://github.com/benjaminjamesxyz/learner/releases/download/v0.3.1/learner-v0.3.1-x86_64-linux.tar.gz
 	sha256sums = dc7419503ad75eaeec3f21167a5edabc90e13d9cc2cc40004480a2997e73b477
 
 pkgname = learner-bin

@@ -5,7 +5,7 @@
 #   curl -O https://raw.githubusercontent.com/benjaminjamesxyz/learner/master/packaging/arch/PKGBUILD
 #   makepkg -si
 pkgname=learner-bin
-pkgver=0.3.0
+pkgver=0.3.1
 pkgrel=1
 pkgdesc='Multi-domain learning app: AI-generated lessons, quizzes, flashcards and a tutor'
 arch=('x86_64')
