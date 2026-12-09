@@ -205,6 +205,97 @@
 
   // Repair a ```circuit block: strip fences/comments, fix smart quotes and trailing
   // commas, quote unquoted keys, extract the outermost JSON object.
+  // netlistToParts: compile a SPICE-style netlist into turtle parts using the
+  // classic ladder layout (source left, series chain on the top rail, elements
+  // to ground hanging as parallel rungs, bottom rail tying them together).
+  // Returns null for topologies outside ladder form (transistors, bridges) so
+  // the caller can fall back to the turtle parts DSL.
+  function netlistToParts(rows) {
+    const TYPE = { R:'resistor', C:'capacitor', L:'inductor', D:'diode', LED:'led', Z:'zener',
+                   V:'battery', BAT:'battery', S:'switch', SW:'switch', F:'fuse', LAMP:'lamp', RL:'resistor' };
+    const kindOf = (ref) => {
+      for (let len = 4; len >= 1; len--) {
+        const k = TYPE[ref.slice(0, len)];
+        if (k) return k;
+      }
+      return null;
+    };
+    const GND = new Set(['g', 'gnd', '0', 'ground']);
+    const isG = (n) => GND.has(String(n).toLowerCase());
+    let srcEdge = null;
+    const edges = [];
+    for (const r of rows) {
+      if (!Array.isArray(r) || r.length < 3) return null;
+      const ref = String(r[0]);
+      const kind = kindOf(ref);
+      if (!kind) return null;
+      const edge = { ref, kind, a: r[1], b: r[2], label: [ref, r[3]].filter(Boolean).join(' ') };
+      if (kind === 'battery') { if (srcEdge) return null; srcEdge = edge; }
+      else edges.push(edge);
+    }
+    if (!srcEdge || !edges.length) return null;
+    // battery + terminal is the top node, the other terminal the ground rail
+    const top = isG(srcEdge.b) ? srcEdge.a : srcEdge.b;
+    const gnd = isG(srcEdge.b) ? srcEdge.b : srcEdge.a;
+    const adj = new Map();
+    for (const e of edges) {
+      if (isG(e.a) || isG(e.b)) continue;
+      for (const [from, to] of [[e.a, e.b], [e.b, e.a]]) {
+        if (!adj.has(from)) adj.set(from, []);
+        adj.get(from).push({ to, edge: e });
+      }
+    }
+    const chainNodes = [top];
+    const seriesEdges = [];
+    const used = new Set();
+    let node = top;
+    while (true) {
+      const outs = (adj.get(node) || []).filter(o => !used.has(o.edge.ref));
+      if (!outs.length) break;
+      if (outs.length > 1) return null;
+      const o = outs[0];
+      used.add(o.edge.ref);
+      seriesEdges.push(o.edge);
+      chainNodes.push(o.to);
+      node = o.to;
+    }
+    const rungs = [];
+    for (const e of edges) {
+      if (used.has(e.ref)) continue;
+      const other = isG(e.a) ? e.b : (isG(e.b) ? e.a : null);
+      if (other === null) return null;
+      const idx = chainNodes.indexOf(other);
+      if (idx < 0) return null;
+      rungs.push({ idx, edge: e });
+    }
+    const parts = [];
+    parts.push({ t: 'battery', dir: 'down', len: 2, label: srcEdge.label });
+    parts.push({ t: 'move', to: [0, 0] });
+    const rungXs = [];
+    let pen = 0;
+    for (let i = 1; i < chainNodes.length; i++) {
+      const e = seriesEdges[i - 1];
+      pen += 2;
+      parts.push({ t: e.kind, dir: 'right', len: 2, label: e.label });
+      const rungSet = rungs.filter(r => r.idx === i);
+      for (let k = 0; k < rungSet.length; k++) {
+        const rx = pen + k * 2;
+        parts.push({ t: 'dot' });
+        parts.push({ t: 'move', to: [rx, 0] });
+        parts.push({ t: rungSet[k].edge.kind, dir: 'down', len: 2, label: rungSet[k].edge.label });
+        parts.push({ t: 'move', to: [rx, 0] });
+        rungXs.push(rx);
+        pen = rx;
+      }
+    }
+    const maxX = pen;
+    parts.push({ t: 'move', to: [0, 2] });
+    parts.push({ t: 'wire', dir: 'right', len: maxX });
+    for (const rx of rungXs) parts.push({ t: 'dot', to: [rx, 2] });
+    parts.push({ t: 'move', to: [0, 0] });
+    return { parts, autoClose: false };
+  }
+
   function repairCircuit(src) {
     let s = (src || "").trim();
     s = s.replace(/^```(?:circuit|schematic|circ)?\s*/i, "").replace(/```\s*$/, "").trim();
@@ -234,6 +325,16 @@
       s = out;
     }
     const obj = JSON.parse(s);
+    // netlist form: {"netlist":[["R1","a","b","1k"],...]} -> compile to ladder
+    // parts. Topologies outside ladder form return null; only then require the
+    // turtle parts array (transistor circuits etc.).
+    if (Array.isArray(obj.netlist) && obj.netlist.length) {
+      const compiled = netlistToParts(obj.netlist);
+      if (!compiled) {
+        throw new Error("circuit: netlist outside ladder form (transistor/bridge) — use the parts form");
+      }
+      return compiled;
+    }
     const parts = obj.parts || obj.components;
     if (!Array.isArray(parts) || !parts.length) throw new Error("circuit: no parts array");
     obj.parts = parts
