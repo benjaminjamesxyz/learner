@@ -19,6 +19,9 @@ use state::{Domain, Lesson, LessonMeta, Settings};
 use teach::{do_generate_all, do_suggest, do_teach, TeachCtx};
 
 #[cfg(target_os = "android")]
+#[no_mangle]
+// Exported so dioxus-desktop's mobile glue can dlsym("main") and launch the
+// app from the cdylib (dx normally injects this at build time).
 fn main() {
     // On Android, window construction and the native menu are meaningless —
     // wry fills the activity view. Custom head still applies (styles + fonts).

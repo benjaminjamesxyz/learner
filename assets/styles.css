@@ -1282,6 +1282,10 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
   }
   .mobile-fab:active { background: var(--accent); color: #fff; }
+  /* FABs sit above the drawers (z-70); hide them while a drawer owns the screen
+     so they don't cover the chat send button or sidebar list. */
+  body.sidebar-open .mobile-fabs,
+  body.chat-open .mobile-fabs { display: none; }
 
   /* Comfortable touch targets */
   button { min-height: 40px; }

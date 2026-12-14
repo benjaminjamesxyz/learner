@@ -8,4 +8,5 @@ version = "0.3.1"
 watch = ["assets"]
 
 [bundle]
+identifier = "io.github.benjaminjamesxyz.learner"
 assets = ["assets/vendor/fonts/*", "assets/vendor/*.js", "assets/vendor/*.css", "assets/*.css", "assets/lessons.json"]

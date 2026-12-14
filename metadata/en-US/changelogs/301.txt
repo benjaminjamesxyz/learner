@@ -1,0 +1,6 @@
+First Android release: port of the Learner desktop app.
+
+- 15 seeded embedded-systems lessons, quizzes, flashcards (SM-2 spaced repetition)
+- SVG schematics, timing diagrams, register visualizer, circuit renderer
+- AI lesson generation and per-lesson tutor (optional, bring your own provider credentials)
+- Local SQLite storage, no trackers, INTERNET permission only

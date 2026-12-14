@@ -7,6 +7,13 @@ description = "Multi-domain learning desktop app: AI-generated lessons, quizzes,
 repository = "https://github.com/benjaminjamesxyz/learner"
 license = "GPL-2.0"
 
+# Android packaging: dioxus-cli injects this implicitly for mobile builds;
+# committed explicitly so F-Droid's buildserver can build without dx.
+[lib]
+name = "main"
+path = "src/main.rs"
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
 dioxus = { version = "0.7.10", features = ["desktop"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
