@@ -1,7 +1,0 @@
-Learner teaches systems topics — embedded systems, systems design, computer architecture, networking, database internals, and more — through structured lessons with diagrams, code walkthroughs, gotchas, quizzes, and spaced-repetition flashcards. Progress, scheduling and lesson state are stored locally in SQLite.
-
-Fourteen learning domains ship behind one UI, each with its own lesson library, curriculum and AI-tutor persona. Lessons include SVG schematics and timing diagrams, bitfield and register visualizations, syntax-highlighted code, and a per-lesson quiz with explanations. Flashcards use SM-2 style spaced repetition.
-
-An optional AI tutor and lesson generator can call AI providers configured in the app (bring your own credentials); everything else — seed curricula, quizzes, flashcards, progress tracking — works fully offline.
-
-The Android app contains no trackers, no ads, and requests only the INTERNET permission. It is the GPL-2.0 Android port of the desktop application.
